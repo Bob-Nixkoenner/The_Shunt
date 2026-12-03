@@ -28,6 +28,7 @@ contains the one before); the levels still use a bigger one each, which keeps Lo
 | List | What it blocks | Only on |
 |---|---|---|
 | [hagezi:pro](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi PRO: extended protection against ads, trackers, telemetry, scams and cryptojacking (the maintainer's recommendation) |  |
+| [shunt-extra](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt) | The Shunt's own list (dnslists/shunt-extra.txt): names the big lists miss - Apple telemetry, cookie consent services, Google video ad insertion |  |
 | `notserious` | Fake shops and dubious offers |  |
 | `Fake-Science` | Fake science and misinformation sites |  |
 | `spam.mails` | Domains seen in spam mails |  |
@@ -53,4 +54,5 @@ contains the one before); the levels still use a bigger one each, which keeps Lo
 | `pornblock4` | Adult content, part 4 |  |
 | `pornblock5` | Adult content, part 5 |  |
 | `pornblock6` | Adult content, part 6 |  |
+| [superadblocktest](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt) | The hosts superadblocktest.com tests (synced weekly, dnslists/superadblocktest.txt) - includes YouTube playback, Instagram and VK hosts, expect breakage |  |
 | `Overblock` | Very broad list - blocks a lot, expect breakage |  |

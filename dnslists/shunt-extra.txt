@@ -1,0 +1,15 @@
+! The Shunt - own DNS blocklist (adblock format: ||name^ also blocks subdomains)
+! For names the big lists (HaGeZi, RPiList) do not have. Add a line, open a
+! pull request. Used by the "normal" level on all systems and by the Android
+! default set.
+!
+! Apple telemetry (App Store / Apple Music usage data)
+||xp.apple.com^
+! Cookie consent and privacy-portal services (consent banners and their tracking)
+||privacyportal.onetrust.com^
+||consentcdn.cookiebot.com^
+||consent.trustarc.com^
+||cdn.privacy-mgmt.com^
+||app.usercentrics.eu^
+! Google Dynamic Ad Insertion (ads stitched into video streams)
+||dai.google.com^
