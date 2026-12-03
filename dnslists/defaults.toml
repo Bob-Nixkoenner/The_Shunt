@@ -163,6 +163,12 @@ level = 3
 about = "Adult content, part 6"
 
 [[list]]
+name  = "superadblocktest"
+url   = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt"
+level = 3
+about = "The hosts superadblocktest.com tests (synced weekly, dnslists/superadblocktest.txt) - includes YouTube playback, Instagram and VK hosts, expect breakage"
+
+[[list]]
 name  = "Overblock"
 level = 3
 about = "Very broad list - blocks a lot, expect breakage"

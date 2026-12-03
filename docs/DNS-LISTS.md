@@ -54,4 +54,5 @@ contains the one before); the levels still use a bigger one each, which keeps Lo
 | `pornblock4` | Adult content, part 4 |  |
 | `pornblock5` | Adult content, part 5 |  |
 | `pornblock6` | Adult content, part 6 |  |
+| [superadblocktest](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt) | The hosts superadblocktest.com tests (synced weekly, dnslists/superadblocktest.txt) - includes YouTube playback, Instagram and VK hosts, expect breakage |  |
 | `Overblock` | Very broad list - blocks a lot, expect breakage |  |
