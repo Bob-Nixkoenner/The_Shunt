@@ -9,8 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VER=0.4.9.14
-SHA=28ff2bb6d4d42eabe57183dedd7a97fce77e8ce4b6f5af6fa03993b3ca054edd
+VER=0.4.9.17
+SHA=9ffd3a8dab490733e1b29c7966922a9078989cd4ee386201a57d6c39d1403ddc
 URL=https://repo1.maven.org/maven2/info/guardianproject/tor-android/$VER/tor-android-$VER.aar
 CACHE=${CACHE:-$HOME/.cache/shunt-tor}
 OUT=android/app/src/main/jniLibs
@@ -35,7 +35,9 @@ BVER=$(sed -n 's/.*"tor-bundle-windows": *"\([^"]*\)".*/\1/p' packaging/tor-vers
 BSHA=$(sed -n 's/.*"tor-bundle-windows-sha256": *"\([^"]*\)".*/\1/p' packaging/tor-versions.json)
 TGZ=$CACHE/tor-expert-bundle-windows-x86_64-$BVER.tar.gz
 if ! { [ -f "$TGZ" ] && echo "$BSHA  $TGZ" | sha256sum -c --status; }; then
-	curl -fsSL -o "$TGZ" "https://dist.torproject.org/torbrowser/$BVER/tor-expert-bundle-windows-x86_64-$BVER.tar.gz"
+	# dist.torproject.org keeps only the newest release; older pins are in the archive
+	curl -fsSL -o "$TGZ" "https://dist.torproject.org/torbrowser/$BVER/tor-expert-bundle-windows-x86_64-$BVER.tar.gz" \
+		|| curl -fsSL -o "$TGZ" "https://archive.torproject.org/tor-package-archive/torbrowser/$BVER/tor-expert-bundle-windows-x86_64-$BVER.tar.gz"
 	echo "$BSHA  $TGZ" | sha256sum -c --status || { echo "tor expert bundle $BVER: checksum mismatch" >&2; rm -f "$TGZ"; exit 1; }
 fi
 GEO=android/app/src/main/tor-assets/tor
