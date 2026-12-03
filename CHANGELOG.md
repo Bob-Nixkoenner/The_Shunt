@@ -1,7 +1,11 @@
 # Changelog
 
-## v0.8.0-rc56
+## Unreleased
 
+- **DNS filter:** The Shunt's own list `dnslists/shunt-extra.txt` for names the big lists miss (Apple telemetry `xp.apple.com`, cookie consent services OneTrust/Cookiebot/TrustArc/Sourcepoint/Usercentrics, Google video ad insertion `dai.google.com`). On in "normal" on all systems and in the Android default set.
+- **DNS filter:** new list `superadblocktest` – the hosts https://superadblocktest.com/ tests (the site has no list of its own), rebuilt weekly by a workflow that opens a pull request when the hosts change. Plain names (no subdomains). Paranoid level on the desktop, opt-in on Android; it breaks YouTube playback, Instagram and VK.
+- **Tor:** Android ships tor 0.4.9.17 (tor-android from the Guardian Project, was 0.4.9.14; AAR signature checked), Windows the Tor Expert Bundle 16.0.3 (was 16.0.1). Linux keeps using the distribution's `tor` package.
+- **Build: a pinned Windows Tor bundle failed to verify once a newer one was out.** dist.torproject.org keeps only the newest release; `tor-bundle.sh verify` (run by the Windows build and the weekly tor-watch) and the GeoIP download in `android/fetch-tor.sh` now fall back to archive.torproject.org like the bundle download already did.
 - **Linux update button:** when The Shunt is installed as a package (dpkg), the app no longer offers "Install update" (the installer refuses it and the update failed). It shows the command that downloads the release's .deb files and installs them with `apt` instead.
 - **Update errors in the user's language:** the installer prints `FEHLER:` on a German system; the app only knew `ERROR:` and showed "the installer stopped without finishing" instead of the real reason. Both are read now.
 
