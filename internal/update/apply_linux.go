@@ -125,5 +125,10 @@ func packageCommand(tag string) string {
 	if runtime.GOARCH == "arm64" {
 		a = "arm64"
 	}
-	return "cd $(mktemp -d) && curl -fsSLO " + u + "the-shunt_" + v + "_" + a + ".deb -O " + u + "the-shunt-desktop_" + v + "_" + a + ".deb && sudo apt install ./the-shunt*.deb"
+	files := " -O " + u + "the-shunt_" + v + "_" + a + ".deb"
+	// the window app is only built for amd64, and only updated where it is installed
+	if a == "amd64" && exec.Command("dpkg", "-s", "the-shunt-desktop").Run() == nil {
+		files += " -O " + u + "the-shunt-desktop_" + v + "_" + a + ".deb"
+	}
+	return "cd $(mktemp -d) && curl -fsSL" + files + " && sudo apt install ./the-shunt*.deb"
 }
