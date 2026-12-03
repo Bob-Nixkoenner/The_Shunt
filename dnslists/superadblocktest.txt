@@ -1,7 +1,9 @@
 # Title: superadblocktest.com - tested hosts
 # Source: https://superadblocktest.com/ (the hosts its adblock test checks; the site has no list of its own)
 # Built by .github/scripts/superadblocktest-sync.py, refreshed weekly. Do not edit by hand.
-# Plain names: only the tested name itself is blocked, not its subdomains.
+# Format: one name per line, comments with # - works as is in The Shunt, Pi-hole
+# (Adlists) and AdGuard Home (DNS blocklists). Only the name itself is blocked, not
+# its subdomains (same in all three).
 # Warning: contains video and social hosts (YouTube playback, Instagram, VK, JW Player) -
 #          blocking them breaks those services. Opt-in, paranoid level.
 # Hosts: 477
