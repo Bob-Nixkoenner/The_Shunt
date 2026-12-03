@@ -18,6 +18,9 @@ object Blocklists {
     /** HaGeZi's lists (https://github.com/hagezi/dns-blocklists, GPL-3.0), adblock format: "||name^" covers subdomains. */
     const val HAGEZI = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/"
 
+    /** The Shunt's own list (dnslists/shunt-extra.txt in the repo): names the big lists miss. */
+    const val SHUNT_EXTRA = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt"
+
     /**
      * One list: its name (file name on RPiList, or "hagezi-…" for HaGeZi, then
      * [url] is the file), what it blocks, size in MB (0 = unknown).
@@ -53,6 +56,7 @@ object Blocklists {
             hagezi("hagezi-native-amazon", "native.amazon", "Amazon", 0.0),
             hagezi("hagezi-native-tiktok", "native.tiktok", "TikTok fingerprinting", 0.0),
         ),
+        "The Shunt" to listOf(Entry("shunt-extra", "Own list: Apple telemetry, cookie consent services, Google video ad insertion", 0.0, SHUNT_EXTRA)),
         "Ads" to listOf(Entry("easylist", "Ads and tracking – the starter list", 3.8), Entry("spam.mails", "Spam senders", 4.4)),
         "Malware" to listOf(Entry("malware", "Malware", 14.9)),
         "Phishing and scam" to listOf(
@@ -75,14 +79,15 @@ object Blocklists {
     val ALL: Map<String, String> = GROUPS.flatMap { it.second }.associate { it.name to it.what }
 
     /** On by default. */
-    val DEFAULT = listOf("hagezi-pro-mini", "Phishing-Angriffe")
+    val DEFAULT = listOf("hagezi-pro-mini", "Phishing-Angriffe", "shunt-extra")
 
     /** From this size on a list is large for a phone (download and memory): asked before switching it on. */
     const val BIG_MB = 15.0
 
     /** Web page of a list (shown when its name is tapped). */
     fun page(name: String) =
-        if (name.startsWith("hagezi-")) "https://github.com/hagezi/dns-blocklists" else "https://github.com/RPiList/specials/blob/master/Blocklisten/$name"
+        if (name.startsWith("hagezi-")) "https://github.com/hagezi/dns-blocklists"
+        else if (name == "shunt-extra") "https://github.com/Bob-Nixkoenner/The_Shunt/blob/main/dnslists/shunt-extra.txt" else "https://github.com/RPiList/specials/blob/master/Blocklisten/$name"
 
     private val urls: Map<String, String> = GROUPS.flatMap { it.second }.mapNotNull { e -> e.url?.let { e.name to it } }.toMap()
 

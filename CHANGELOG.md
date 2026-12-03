@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **DNS filter:** The Shunt's own list `dnslists/shunt-extra.txt` for names the big lists miss (Apple telemetry `xp.apple.com`, cookie consent services OneTrust/Cookiebot/TrustArc/Sourcepoint/Usercentrics, Google video ad insertion `dai.google.com`). On in "normal" on all systems and in the Android default set.
+
 ## v0.8.0
 
 The first release of the 0.8 line; the release candidates below (rc51 to rc55) were pre-releases.

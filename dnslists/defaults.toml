@@ -55,6 +55,12 @@ level = 2
 about = "HaGeZi Multi PRO: extended protection against ads, trackers, telemetry, scams and cryptojacking (the maintainer's recommendation)"
 
 [[list]]
+name  = "shunt-extra"
+url   = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt"
+level = 2
+about = "The Shunt's own list (dnslists/shunt-extra.txt): names the big lists miss - Apple telemetry, cookie consent services, Google video ad insertion"
+
+[[list]]
 name  = "notserious"
 level = 2
 about = "Fake shops and dubious offers"
