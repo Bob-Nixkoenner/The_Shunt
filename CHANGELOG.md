@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.8.1-rc1
+
+Pre-release. Since v0.8.0:
 
 - **DNS filter:** The Shunt's own list `dnslists/shunt-extra.txt` for names the big lists miss (Apple telemetry `xp.apple.com`, cookie consent services OneTrust/Cookiebot/TrustArc/Sourcepoint/Usercentrics, Google video ad insertion `dai.google.com`). On in "normal" on all systems and in the Android default set.
 - **DNS filter:** new list `superadblocktest` – the hosts https://superadblocktest.com/ tests (the site has no list of its own), rebuilt weekly by a workflow that opens a pull request when the hosts change. Plain names (no subdomains). Paranoid level on the desktop, opt-in on Android; it breaks YouTube playback, Instagram and VK.
