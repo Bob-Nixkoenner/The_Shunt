@@ -690,6 +690,8 @@ async function loadUpdate() {
     $("#updbar").firstElementChild.textContent = T("Updated to {version}", { version: status.version });
     $("#upd-ver").textContent = T("– this window still runs {version}.", { version: upd.app });
     $("#updbar").children[2].textContent = "Restart the app: tray → “Restart service and app”.";
+    // this already says it all: drop the installer's "Installed. Restart…" line (a failure or a running install stays)
+    if (!updInstalling && $("#upd-step").className !== "bad") $("#upd-step").hidden = true;
   } else if (upd.available) {
     $("#updbar").firstElementChild.textContent = "Update available";
     $("#updbar").children[2].textContent = upd.can_apply ? "Checked against the release signature, then installed:" : "Run this in a terminal:";
