@@ -176,10 +176,24 @@ function renderFilterStatus() {
     [el("tr", {}, el("td", { class: "muted" }, "No list in use."))]));
   const recent = st.recent || [];
   $("#f-recent").replaceChildren(...(recent.length ? recent.map((b) => el("tr", {},
-    el("td", { class: "mono" }, b.name),
-    el("td", { class: "muted" }, (b.app ? b.app + " · " : "") + b.level + " · " + b.list + " · " + b.route + " · " + ago(b.time)),
-    el("td", {}, el("button", { title: "never block this name", onclick: () => allow(b.name) }, "Allow")))) :
+    el("td", {}, el("div", { class: "mono" }, b.name),
+      el("div", { class: "muted", title: b.list }, [b.app, b.level, listLabel(b.list), b.route, ago(b.time)].filter(Boolean).join(" · "))),
+    el("td", { class: "act" }, el("button", { title: "never block this name", onclick: () => allow(b.name) }, "Allow")))) :
     [el("tr", {}, el("td", { class: "muted" }, "Nothing blocked yet."))]));
+}
+
+// listLabel: a short name for a list URL (full URL in the tooltip):
+// raw.githubusercontent.com/<owner>/… /<file>.txt -> "<owner>:<file>",
+// other URLs -> host + file; names that are no URL stay as they are
+function listLabel(u) {
+  if (!/^https?:\/\//.test(u || "")) return u;
+  try {
+    const x = new URL(u);
+    const parts = x.pathname.split("/").filter(Boolean);
+    const file = (parts.pop() || "").replace(/\.(txt|list|hosts)$/i, "");
+    if (x.hostname === "raw.githubusercontent.com" && parts.length) return parts[0].toLowerCase() + ":" + (file || parts[1] || "");
+    return x.hostname + (file ? "/" + file : "");
+  } catch { return u; }
 }
 
 function allow(name) {

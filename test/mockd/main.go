@@ -258,6 +258,7 @@ func status(cfg *config.Config) api.Status {
 			Lists:   lists,
 			Stats: dnsproxy.FilterStats{Blocked: 4182, ByLevel: map[string]uint64{"normal": 3790, "paranoid": 392}, Recent: []dnsproxy.Blocked{
 				rec(40*time.Second, "ads.tracker.example", "normal", "hagezi:pro", "tunnel:work"),
+				rec(90*time.Second, "http-intake.logs.eu1.telemetry.example", "normal", "https://raw.githubusercontent.com/example-lists/blocklists/main/adblock/pro.txt", "tunnel:work"),
 				rec(2*time.Minute, "metrics.example.net", "normal", "hagezi:pro", "tunnel:nl"),
 				rec(7*time.Minute, "pixel.shop.example", "paranoid", "crypto", "tunnel:home"),
 				rec(11*time.Minute, "cdn.malware.example", "normal", "malware", "direct"),
