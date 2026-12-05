@@ -4,6 +4,7 @@
 
 - **DNS filter: lists sorted by what they are for.** `dnslists/defaults.toml` gives every list a group (ads and tracking, malware and phishing, scams/fake shops/spam, device and vendor telemetry, adult content/gambling/youth protection, other) and is kept sorted by group, level and name (a test checks it); `docs/DNS-LISTS.md` shows the group. The desktop DNS filter tab and the Android app use the same six groups instead of sorting by source (HaGeZi, RPiList). The levels keep exactly the same lists.
 - **DNS filter tab (desktop):** The Shunt's own lists `shunt-extra` and `superadblocktest` show under their short names in "Ads and tracking" (they were bare URLs under "Other"); `hagezi:tif` (HaGeZi's full threat feed) is offered. List sizes updated; on Android `malware` (now about 20 MB) asks before it is switched on, like the other big lists.
+- **DNS filter tab (desktop): how many different names a level blocks.** The lists overlap, so their sizes added up overstate it. The Statistics card now shows one line per level in use, e.g. "1,963,110 different names in 'normal', from 2,296,604 entries" (the default lists on Linux, December 2026; "low" 1.32 million from 1.52 million, "paranoid" 12.2 million from 12.9 million). The daemon counts this in the background whenever the lists change, without extra memory; the status has it as `dns_filter.levels` (Linux and Windows).
 
 ## v0.8.1-rc1
 
