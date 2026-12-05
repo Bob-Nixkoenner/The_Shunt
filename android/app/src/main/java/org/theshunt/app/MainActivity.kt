@@ -935,12 +935,12 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
             delay(5000)
         }
     }
-    fun switchOn(name: String, on: Boolean) = switchAll(listOf(name), on)
     fun switchAll(names: List<String>, on: Boolean) {
         val s = settings.copy(filterLists = if (on) settings.filterLists + names.filter { it !in settings.filterLists } else settings.filterLists - names.toSet())
         if (on) Thread { if (Blocklists.refresh(ctx, names)) ShuntVpnService.applyRules(ctx, Store.load(ctx)) }.start()
         update(s)
     }
+    fun switchOn(name: String, on: Boolean) = switchAll(listOf(name), on)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(Gap.screen), verticalArrangement = Arrangement.spacedBy(Gap.sections)) {
         Section("DNS filter") {
             Hint("Names on these lists get no answer (NXDOMAIN). Per app: Apps → filter. Tap a list's name to see its source.")
