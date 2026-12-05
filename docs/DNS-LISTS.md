@@ -11,48 +11,49 @@ Lists come from [RPiList/specials](https://github.com/RPiList/specials/tree/mast
 [HaGeZi's DNS blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0; the `hagezi:` ones) - many thanks to both projects.
 They are downloaded when used and are not part of The Shunt. HaGeZi's Light, Pro and Pro++ build on each other (each
 contains the one before); the levels still use a bigger one each, which keeps Low small and costs only a little overlap.
+Within a level the lists are sorted by what they are for, then by name.
 
 ## Level 1 – Low
 
-| List | What it blocks | Only on |
-|---|---|---|
-| [hagezi:light](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi LIGHT: basic protection against ads, trackers and telemetry, hardly ever breaks anything |  |
-| [hagezi:tif.mini](https://github.com/hagezi/dns-blocklists) | HaGeZi Threat Intelligence (mini): malware, phishing and command-and-control hosts |  |
-| `Phishing-Angriffe` | Phishing sites |  |
-| `malware` | Known malware hosts |  |
-| `Corona-Blocklist` | Scam and fake-shop sites that used the pandemic |  |
-| `SupportingRussia` | Sites supporting the Russian war of aggression |  |
+| For | List | What it blocks | Only on |
+|---|---|---|---|
+| Ads and tracking | [hagezi:light](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi LIGHT: basic protection against ads, trackers and telemetry, hardly ever breaks anything |  |
+| Malware and phishing | [hagezi:tif.mini](https://github.com/hagezi/dns-blocklists) | HaGeZi Threat Intelligence (mini): malware, phishing and command-and-control hosts |  |
+| Malware and phishing | `malware` | Known malware hosts |  |
+| Malware and phishing | `Phishing-Angriffe` | Phishing sites |  |
+| Scams, fake shops and spam | `Corona-Blocklist` | Scam and fake-shop sites that used the pandemic |  |
+| Other | `SupportingRussia` | Sites supporting the Russian war of aggression |  |
 
 ## Level 2 – Normal
 
-| List | What it blocks | Only on |
-|---|---|---|
-| [hagezi:pro](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi PRO: extended protection against ads, trackers, telemetry, scams and cryptojacking (the maintainer's recommendation) |  |
-| [shunt-extra](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt) | The Shunt's own list (dnslists/shunt-extra.txt): names the big lists miss - Apple telemetry, cookie consent services, Google video ad insertion |  |
-| `notserious` | Fake shops and dubious offers |  |
-| `Fake-Science` | Fake science and misinformation sites |  |
-| `spam.mails` | Domains seen in spam mails |  |
-| `crypto` | Cryptojacking and crypto scams |  |
-| `Win10Telemetry` | Windows 10 telemetry | windows |
-| `MS-Office-Telemetry` | Microsoft Office telemetry | windows |
+| For | List | What it blocks | Only on |
+|---|---|---|---|
+| Ads and tracking | [hagezi:pro](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi PRO: extended protection against ads, trackers, telemetry, scams and cryptojacking (the maintainer's recommendation) |  |
+| Ads and tracking | [shunt-extra](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt) | The Shunt's own list (dnslists/shunt-extra.txt): names the big lists miss - Apple telemetry, cookie consent services, Google video ad insertion |  |
+| Scams, fake shops and spam | `crypto` | Cryptojacking and crypto scams |  |
+| Scams, fake shops and spam | `Fake-Science` | Fake science and misinformation sites |  |
+| Scams, fake shops and spam | `notserious` | Fake shops and dubious offers |  |
+| Scams, fake shops and spam | `spam.mails` | Domains seen in spam mails |  |
+| Device and vendor telemetry | `MS-Office-Telemetry` | Microsoft Office telemetry | windows |
+| Device and vendor telemetry | `Win10Telemetry` | Windows 10 telemetry | windows |
 
 ## Level 3 – Paranoid
 
-| List | What it blocks | Only on |
-|---|---|---|
-| [hagezi:pro.plus](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi PRO++: more aggressive than PRO, some sites may need an allow entry |  |
-| `gambling` | Gambling and betting |  |
-| `Streaming` | Streaming sites |  |
-| `DatingSites` | Dating sites |  |
-| `child-protection` | Child protection |  |
-| `proxies` | Public proxies and anonymizers |  |
-| `DomainSquatting1` | Domain squatting, part 1 |  |
-| `DomainSquatting2` | Domain squatting, part 2 |  |
-| `pornblock1` | Adult content, part 1 |  |
-| `pornblock2` | Adult content, part 2 |  |
-| `pornblock3` | Adult content, part 3 |  |
-| `pornblock4` | Adult content, part 4 |  |
-| `pornblock5` | Adult content, part 5 |  |
-| `pornblock6` | Adult content, part 6 |  |
-| [superadblocktest](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt) | The hosts superadblocktest.com tests (synced weekly, dnslists/superadblocktest.txt) - includes YouTube playback, Instagram and VK hosts, expect breakage |  |
-| `Overblock` | Very broad list - blocks a lot, expect breakage |  |
+| For | List | What it blocks | Only on |
+|---|---|---|---|
+| Ads and tracking | [hagezi:pro.plus](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi PRO++: more aggressive than PRO, some sites may need an allow entry |  |
+| Ads and tracking | [superadblocktest](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt) | The hosts superadblocktest.com tests (synced weekly, dnslists/superadblocktest.txt) - includes YouTube playback, Instagram and VK hosts, expect breakage |  |
+| Malware and phishing | `DomainSquatting1` | Domain squatting, part 1 |  |
+| Malware and phishing | `DomainSquatting2` | Domain squatting, part 2 |  |
+| Scams, fake shops and spam | `Streaming` | Streaming sites |  |
+| Adult content, gambling and youth protection | `child-protection` | Child protection |  |
+| Adult content, gambling and youth protection | `DatingSites` | Dating sites |  |
+| Adult content, gambling and youth protection | `gambling` | Gambling and betting |  |
+| Adult content, gambling and youth protection | `pornblock1` | Adult content, part 1 |  |
+| Adult content, gambling and youth protection | `pornblock2` | Adult content, part 2 |  |
+| Adult content, gambling and youth protection | `pornblock3` | Adult content, part 3 |  |
+| Adult content, gambling and youth protection | `pornblock4` | Adult content, part 4 |  |
+| Adult content, gambling and youth protection | `pornblock5` | Adult content, part 5 |  |
+| Adult content, gambling and youth protection | `pornblock6` | Adult content, part 6 |  |
+| Other | `Overblock` | Very broad list - blocks a lot, expect breakage |  |
+| Other | `proxies` | Public proxies and anonymizers |  |

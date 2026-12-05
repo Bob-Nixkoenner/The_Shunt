@@ -15,160 +15,206 @@ default_level = 2
 
 # name  = file name in RPiList/specials/Blocklisten, "hagezi:<file>" (e.g. hagezi:pro
 #         = adblock/pro.txt in hagezi/dns-blocklists), or set url = "https://..."
+# group = what the list is for: ads, threats, scams, telemetry, adult or other
 # level = 1, 2 or 3
 # os    = only on these systems (linux, windows, android); empty = everywhere
 # about = one line for people who read the list
+#
+# Keep the lists sorted (a test checks it): by group in the order below, then
+# by level, then by name.
+
+# ---- ads: Ads and tracking ----
 
 [[list]]
 name  = "hagezi:light"
+group = "ads"
 level = 1
 about = "HaGeZi Multi LIGHT: basic protection against ads, trackers and telemetry, hardly ever breaks anything"
 
 [[list]]
-name  = "hagezi:tif.mini"
-level = 1
-about = "HaGeZi Threat Intelligence (mini): malware, phishing and command-and-control hosts"
-
-[[list]]
-name  = "Phishing-Angriffe"
-level = 1
-about = "Phishing sites"
-
-[[list]]
-name  = "malware"
-level = 1
-about = "Known malware hosts"
-
-[[list]]
-name  = "Corona-Blocklist"
-level = 1
-about = "Scam and fake-shop sites that used the pandemic"
-
-[[list]]
-name  = "SupportingRussia"
-level = 1
-about = "Sites supporting the Russian war of aggression"
-
-[[list]]
 name  = "hagezi:pro"
+group = "ads"
 level = 2
 about = "HaGeZi Multi PRO: extended protection against ads, trackers, telemetry, scams and cryptojacking (the maintainer's recommendation)"
 
 [[list]]
 name  = "shunt-extra"
 url   = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt"
+group = "ads"
 level = 2
 about = "The Shunt's own list (dnslists/shunt-extra.txt): names the big lists miss - Apple telemetry, cookie consent services, Google video ad insertion"
 
 [[list]]
-name  = "notserious"
-level = 2
-about = "Fake shops and dubious offers"
-
-[[list]]
-name  = "Fake-Science"
-level = 2
-about = "Fake science and misinformation sites"
-
-[[list]]
-name  = "spam.mails"
-level = 2
-about = "Domains seen in spam mails"
-
-[[list]]
-name  = "crypto"
-level = 2
-about = "Cryptojacking and crypto scams"
-
-[[list]]
-name  = "Win10Telemetry"
-level = 2
-os    = ["windows"]
-about = "Windows 10 telemetry"
-
-[[list]]
-name  = "MS-Office-Telemetry"
-level = 2
-os    = ["windows"]
-about = "Microsoft Office telemetry"
-
-[[list]]
 name  = "hagezi:pro.plus"
+group = "ads"
 level = 3
 about = "HaGeZi Multi PRO++: more aggressive than PRO, some sites may need an allow entry"
 
 [[list]]
-name  = "gambling"
+name  = "superadblocktest"
+url   = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt"
+group = "ads"
 level = 3
-about = "Gambling and betting"
+about = "The hosts superadblocktest.com tests (synced weekly, dnslists/superadblocktest.txt) - includes YouTube playback, Instagram and VK hosts, expect breakage"
+
+# ---- threats: Malware and phishing ----
 
 [[list]]
-name  = "Streaming"
-level = 3
-about = "Streaming sites"
+name  = "hagezi:tif.mini"
+group = "threats"
+level = 1
+about = "HaGeZi Threat Intelligence (mini): malware, phishing and command-and-control hosts"
 
 [[list]]
-name  = "DatingSites"
-level = 3
-about = "Dating sites"
+name  = "malware"
+group = "threats"
+level = 1
+about = "Known malware hosts"
 
 [[list]]
-name  = "child-protection"
-level = 3
-about = "Child protection"
-
-[[list]]
-name  = "proxies"
-level = 3
-about = "Public proxies and anonymizers"
+name  = "Phishing-Angriffe"
+group = "threats"
+level = 1
+about = "Phishing sites"
 
 [[list]]
 name  = "DomainSquatting1"
+group = "threats"
 level = 3
 about = "Domain squatting, part 1"
 
 [[list]]
 name  = "DomainSquatting2"
+group = "threats"
 level = 3
 about = "Domain squatting, part 2"
 
+# ---- scams: Scams, fake shops and spam ----
+
+[[list]]
+name  = "Corona-Blocklist"
+group = "scams"
+level = 1
+about = "Scam and fake-shop sites that used the pandemic"
+
+[[list]]
+name  = "crypto"
+group = "scams"
+level = 2
+about = "Cryptojacking and crypto scams"
+
+[[list]]
+name  = "Fake-Science"
+group = "scams"
+level = 2
+about = "Fake science and misinformation sites"
+
+[[list]]
+name  = "notserious"
+group = "scams"
+level = 2
+about = "Fake shops and dubious offers"
+
+[[list]]
+name  = "spam.mails"
+group = "scams"
+level = 2
+about = "Domains seen in spam mails"
+
+[[list]]
+name  = "Streaming"
+group = "scams"
+level = 3
+about = "Streaming sites"
+
+# ---- telemetry: Device and vendor telemetry ----
+
+[[list]]
+name  = "MS-Office-Telemetry"
+group = "telemetry"
+level = 2
+os    = ["windows"]
+about = "Microsoft Office telemetry"
+
+[[list]]
+name  = "Win10Telemetry"
+group = "telemetry"
+level = 2
+os    = ["windows"]
+about = "Windows 10 telemetry"
+
+# ---- adult: Adult content, gambling and youth protection ----
+
+[[list]]
+name  = "child-protection"
+group = "adult"
+level = 3
+about = "Child protection"
+
+[[list]]
+name  = "DatingSites"
+group = "adult"
+level = 3
+about = "Dating sites"
+
+[[list]]
+name  = "gambling"
+group = "adult"
+level = 3
+about = "Gambling and betting"
+
 [[list]]
 name  = "pornblock1"
+group = "adult"
 level = 3
 about = "Adult content, part 1"
 
 [[list]]
 name  = "pornblock2"
+group = "adult"
 level = 3
 about = "Adult content, part 2"
 
 [[list]]
 name  = "pornblock3"
+group = "adult"
 level = 3
 about = "Adult content, part 3"
 
 [[list]]
 name  = "pornblock4"
+group = "adult"
 level = 3
 about = "Adult content, part 4"
 
 [[list]]
 name  = "pornblock5"
+group = "adult"
 level = 3
 about = "Adult content, part 5"
 
 [[list]]
 name  = "pornblock6"
+group = "adult"
 level = 3
 about = "Adult content, part 6"
 
+# ---- other: Other ----
+
 [[list]]
-name  = "superadblocktest"
-url   = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt"
-level = 3
-about = "The hosts superadblocktest.com tests (synced weekly, dnslists/superadblocktest.txt) - includes YouTube playback, Instagram and VK hosts, expect breakage"
+name  = "SupportingRussia"
+group = "other"
+level = 1
+about = "Sites supporting the Russian war of aggression"
 
 [[list]]
 name  = "Overblock"
+group = "other"
 level = 3
 about = "Very broad list - blocks a lot, expect breakage"
+
+[[list]]
+name  = "proxies"
+group = "other"
+level = 3
+about = "Public proxies and anonymizers"

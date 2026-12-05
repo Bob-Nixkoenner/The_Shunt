@@ -239,7 +239,7 @@ dns_filter = "low"
 		t.Errorf("used levels %v", got)
 	}
 	f := c.Filter()
-	if f.Default != FilterNormal || !strings.HasPrefix(strings.Join(f.Lists(FilterNormal), ","), "hagezi:light,hagezi:tif.mini,Phishing-Angriffe,malware,") {
+	if f.Default != FilterNormal || !strings.HasPrefix(strings.Join(f.Lists(FilterNormal), ","), "hagezi:light,hagezi:tif.mini,malware,Phishing-Angriffe,") {
 		t.Errorf("defaults %+v", f)
 	}
 	if u := f.ListURL("easylist"); u != DefaultFilterSource+"easylist" {
