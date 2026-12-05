@@ -13,7 +13,7 @@
 // short name shown for them.
 const SHUNT_LISTS = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/";
 const LIST_GROUPS = [
-  ["Ads and tracking (HaGeZi Light to Ultimate build on each other: one is enough)", [
+  ["ads", "Ads and tracking (HaGeZi Light to Ultimate build on each other: one is enough)", [
     ["hagezi:light", "Multi LIGHT: basic protection, hardly ever breaks anything", 2.3],
     ["hagezi:multi", "Multi NORMAL: all-round protection", 4.2],
     ["hagezi:pro", "Multi PRO: extended protection (recommended)", 5.4],
@@ -24,48 +24,48 @@ const LIST_GROUPS = [
     ["easylist", "ads and tracking – the starter list", 4.2],
     [SHUNT_LISTS + "superadblocktest.txt", "hosts of superadblocktest.com – breaks YouTube, Instagram, VK", 0, "superadblocktest"],
   ]],
-  ["Malware and phishing", [
+  ["threats", "Malware and phishing", [
     ["hagezi:tif.mini", "threat intelligence (mini): malware, phishing, C2", 2.8],
     ["hagezi:tif.medium", "threat intelligence (medium)", 7.7],
     ["hagezi:tif", "threat intelligence (full)", 18.3],
     ["malware", "malware", 20.4],
     ["Phishing-Angriffe", "phishing", 3.6],
-    ["DomainSquatting1", "domain squatting 1", 33],
-    ["DomainSquatting2", "domain squatting 2", 19.6],
   ]],
-  ["Scams, fake shops and spam", [
+  ["scams", "Scams, fake shops, spam and domain squatting", [
     ["hagezi:fake", "scams, fake shops and fake sites", 0.2],
     ["notserious", "dubious shops and sites", 5.8],
     ["Corona-Blocklist", "corona fakes", 7.6],
     ["crypto", "crypto scams and mining", 2.7],
     ["spam.mails", "spam senders", 4.5],
     ["Fake-Science", "fake science", 0],
-    ["Streaming", "streaming sites", 0.5],
+    ["DomainSquatting1", "domain squatting 1", 33],
+    ["DomainSquatting2", "domain squatting 2", 19.6],
   ]],
-  ["Device and vendor telemetry", [
+  ["telemetry", "Device and vendor telemetry", [
     ["hagezi:native.winoffice", "Windows, Office and MSN telemetry", 0],
     ["Win10Telemetry", "Windows telemetry", 0],
     ["MS-Office-Telemetry", "MS Office telemetry", 0],
   ]],
-  ["Adult content, gambling and youth protection", [
+  ["adult", "Adult content, gambling and youth protection", [
     ["child-protection", "child protection", 5.9],
     ["DatingSites", "dating sites", 7.7],
     ["gambling", "gambling", 46.7],
     ...[1, 2, 3, 4, 5, 6].map((i) => ["pornblock" + i, T("adult content {n}", { n: i }), i === 6 ? 12 : 33]),
   ]],
-  ["Other", [
+  ["other", "Other", [
     ["SupportingRussia", "companies supporting Russia", 0],
     ["proxies", "proxy and anonymiser services", 3.6],
     ["Overblock", "aggressive, breaks sites", 0],
+    ["Streaming", "streaming sites", 0.5],
   ]],
 ];
 // Offered lists: Windows' own telemetry lists only on Windows. (The RPiList phone and TV lists –
 // Samsung, LG – are not offered at all: nothing on a PC asks for them. A list that is in the
-// config but not offered shows up under "Other" and can be removed there.)
+// config but not offered shows up under "Own lists" and can be removed there.)
 const WIN_ONLY = new Set(["Win10Telemetry", "MS-Office-Telemetry", "hagezi:native.winoffice"]);
 function offeredGroups() {
   const win = !!status && status.platform === "windows";
-  return LIST_GROUPS.map(([cat, list]) => [cat, list.filter(([n]) => win || !WIN_ONLY.has(n))]).filter(([, list]) => list.length);
+  return LIST_GROUPS.map(([key, cat, list]) => [key, cat, list.filter(([n]) => win || !WIN_ONLY.has(n))]).filter(([, , list]) => list.length);
 }
 const LEVELS = ["low", "normal", "paranoid"];
 
@@ -86,6 +86,27 @@ function usedLevels() {
   return used;
 }
 
+// Switches a list on or off at level i. A level includes the ones below it, so the list is
+// stored once, in the lowest level that has it; switching off at a level takes it out of this
+// one and the lower ones.
+function setList(name, i, on) {
+  const m = fm();
+  for (const [j, k] of LEVELS.entries()) {
+    if (on && j !== i) m[k] = m[k].filter((x) => x !== name);
+    if (!on && j <= i) m[k] = m[k].filter((x) => x !== name);
+  }
+  if (on) m[LEVELS[i]] = [...m[LEVELS[i]], name];
+}
+
+// Groups of the list table fold like the sections (fold.js); the state is kept per browser.
+// Unfolded at first: the main groups and your own lists.
+const GROUP_KEY = (key) => "shunt-fold:page-dns:lists:" + key;
+function groupOpen(key) {
+  const saved = foldGet(GROUP_KEY(key));
+  return saved === null ? ["ads", "threats", "custom"].includes(key) : saved === "0";
+}
+function setGroupOpen(key, open) { foldSet(GROUP_KEY(key), open ? "0" : "1"); }
+
 function renderFilter() {
   if (!model || !cfgView) return;
   const f = fview();
@@ -93,40 +114,58 @@ function renderFilter() {
   fill("#f-default", [["off", "off"], ...LEVELS.map((l) => [l, T(l) + (used.has(l) || l === (f.default || "normal") ? "" : T(" (unused)"))])], f.default || "normal");
 
   const offered = offeredGroups();
-  const known = new Set(offered.flatMap(([, l]) => l).map((x) => x[0]));
+  const known = new Set(offered.flatMap(([, , l]) => l).map((x) => x[0]));
   const custom = [...new Set(LEVELS.flatMap((l) => f[l] || []))].filter((n) => !known.has(n));
-  const groups = offered.map(([cat, list]) => cat === "Other" ? [cat, [...list, ...custom.map((u) => [u, "other list", null])]] : [cat, list]);
-  const rows = groups.flatMap(([cat, list]) => [cat, ...list]);
-  $("#f-lists").replaceChildren(...rows.map((row) => {
-    if (typeof row === "string") return el("tr", { class: "grouprow" }, el("th", { colspan: 6, style: "text-align:left;padding-top:14px" }, row));
-    const [name, desc, mb, label] = row;
-    const cells = LEVELS.map((l, i) => el("td", {}, el("input", {
-      type: "checkbox", title: T(l) + (used.has(l) ? "" : T(" – level not in use, nothing is downloaded")),
-      // a level has the lists of the levels below it
-      checked: LEVELS.slice(0, i + 1).some((k) => (f[k] || []).includes(name)) ? "" : null,
-      onchange: (e) => {
-        const m = fm();
-        // a level includes the ones below it, so the list is stored once, in the lowest level
-        // that has it; unticking a level takes it out of this one and the lower ones
-        for (const [j, k] of LEVELS.entries()) {
-          if (e.target.checked && j !== i) m[k] = m[k].filter((x) => x !== name);
-          if (!e.target.checked && j <= i) m[k] = m[k].filter((x) => x !== name);
-        }
-        if (e.target.checked) m[LEVELS[i]] = [...m[LEVELS[i]], name];
-        markDirty();
-        renderFilter();
-      },
-    })));
-    return el("tr", {},
-      el("td", { class: name.startsWith("https://") && !label ? "mono" : "", title: label ? name : null }, el("b", {}, label || name)),
-      el("td", { class: "muted" }, T(desc) + (mb ? " · " + mb + " MB" : ""), mb >= 30 ? el("span", { style: "color:var(--warn)" }, " – big") : ""),
-      ...cells,
-      el("td", {}, mb === null ? el("button", { class: "iconbtn", title: "remove", onclick: () => {
-        const m = fm();
-        for (const l of LEVELS) m[l] = m[l].filter((x) => x !== name);
-        markDirty();
-        renderFilter();
-      } }, "✕") : ""));
+  const groups = custom.length ? [...offered, ["custom", "Own lists", custom.map((u) => [u, "other list", null])]] : offered;
+  // at level i a list is on when it is in that level or one below it
+  const isOn = (name, i) => LEVELS.slice(0, i + 1).some((k) => (f[k] || []).includes(name));
+  $("#f-lists").replaceChildren(...groups.flatMap(([key, cat, list]) => {
+    const open = groupOpen(key);
+    const head = el("tr", { class: "grouprow" + (open ? "" : " folded"), onclick: (e) => {
+      if (e.target.closest("input")) return;
+      setGroupOpen(key, !open);
+      renderFilter();
+    } },
+      el("th", { colspan: 2, style: "text-align:left;padding-top:14px;cursor:pointer;user-select:none" },
+        el("button", { type: "button", class: "fold", title: open ? "Fold" : "Unfold", "aria-expanded": String(open) }),
+        T(cat), " ", el("span", { class: "muted", style: "text-transform:none;letter-spacing:0;font-weight:400" }, Tn(list.length, "{n} list", "{n} lists"))),
+      // one box per level for the whole group: on when all lists are, a dash when some are
+      ...LEVELS.map((l, i) => {
+        const n = list.filter(([name]) => isOn(name, i)).length;
+        const box = el("input", {
+          type: "checkbox", title: T("all lists of this group – {level}", { level: T(l) }),
+          checked: n === list.length ? "" : null,
+          onchange: (e) => {
+            const on = e.target.checked;
+            // switching on leaves the lists that are on already alone (they may sit in a lower level)
+            for (const [name] of list) if (isOn(name, i) !== on) setList(name, i, on);
+            markDirty();
+            renderFilter();
+          },
+        });
+        box.indeterminate = n > 0 && n < list.length;
+        return el("td", { style: "padding-top:14px" }, box);
+      }),
+      el("td", {}));
+    if (!open) return [head];
+    return [head, ...list.map(([name, desc, mb, label]) => {
+      const cells = LEVELS.map((l, i) => el("td", {}, el("input", {
+        type: "checkbox", title: T(l) + (used.has(l) ? "" : T(" – level not in use, nothing is downloaded")),
+        // a level has the lists of the levels below it
+        checked: isOn(name, i) ? "" : null,
+        onchange: (e) => { setList(name, i, e.target.checked); markDirty(); renderFilter(); },
+      })));
+      return el("tr", {},
+        el("td", { class: name.startsWith("https://") && !label ? "mono" : "", title: label ? name : null }, el("b", {}, label || name)),
+        el("td", { class: "muted" }, T(desc) + (mb ? " · " + mb + " MB" : ""), mb >= 30 ? el("span", { style: "color:var(--warn)" }, " – big") : ""),
+        ...cells,
+        el("td", {}, mb === null ? el("button", { class: "iconbtn", title: "remove", onclick: () => {
+          const m = fm();
+          for (const l of LEVELS) m[l] = m[l].filter((x) => x !== name);
+          markDirty();
+          renderFilter();
+        } }, "✕") : ""));
+    })];
   }));
   if (document.activeElement !== $("#f-allow")) $("#f-allow").value = (f.allow || []).join("\n");
   if (document.activeElement !== $("#f-alists")) $("#f-alists").value = (f.allow_lists || []).join("\n");

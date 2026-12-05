@@ -100,6 +100,7 @@ select.hide-warn { margin-left: 8px; font-size: 12px; padding: 1px 24px 1px 6px;
 button.fold { padding: 0 6px; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; line-height: 1.4; }
 button.fold::before { content: "▾"; }
 section.folded > h2 > button.fold::before { content: "▸"; }
+tr.grouprow.folded button.fold::before { content: "▸"; }
 section.folded > :not(h2) { display: none !important; }
 section.folded > h2 { margin-bottom: 0; }
 h2.foldable { cursor: pointer; user-select: none; }
