@@ -149,6 +149,7 @@ function renderFilterStatus() {
   if (!fs) {
     $("#f-now").replaceChildren(el("span", { class: "muted" }, status ? "DNS routing is off – the filter needs it." : "Daemon not reachable."));
     $("#f-stats").textContent = "";
+    $("#f-unique").replaceChildren();
     $("#f-loaded").replaceChildren();
     $("#f-recent").replaceChildren();
     return;
@@ -161,6 +162,12 @@ function renderFilterStatus() {
   const st = fs.stats || {};
   const by = Object.entries(st.by_level || {}).map(([l, n]) => l + " " + n).join(" · ");
   $("#f-stats").textContent = T("{n} queries blocked since the service started", { n: st.blocked || 0 }) + (by ? " (" + by + ")" : "");
+  // how many different names each level in use blocks (lists overlap: a
+  // name in several lists counts once)
+  const counts = fs.levels || {};
+  $("#f-unique").replaceChildren(...["low", "normal", "paranoid"].filter((l) => counts[l] && counts[l].unique).map((l) =>
+    el("div", { title: T("{k} lists loaded. A name that is in several lists counts once.", { k: counts[l].lists }) },
+      T("{u} different names in “{level}”, from {n} entries", { u: counts[l].unique.toLocaleString(), level: l, n: counts[l].entries.toLocaleString() }))));
   const lists = fs.lists || [];
   $("#f-loaded").replaceChildren(...(lists.length ? lists.map((l) => el("tr", {},
     el("td", {}, el("b", {}, l.name.replace(/^https:\/\//, "")), el("div", { class: "muted" }, (l.levels || []).join(", "))),
