@@ -2,66 +2,60 @@
 // DNS filter tab: blocklists per level, allowlists, what got blocked.
 // Edits the same config model as the Configure page (same save bar).
 
-// HaGeZi's lists (https://github.com/hagezi/dns-blocklists, GPL-3.0, "hagezi:<file>"):
-// Light to Ultimate build on each other (the defaults still put a bigger one into
-// each higher level, so the lower levels stay small);
-// approximate size in MB (adblock format).
-const HAGEZI_GROUPS = [
-  ["HaGeZi – all-round (each contains the one before: a bigger one makes the smaller ones unnecessary)", [
-    ["hagezi:light", "Multi LIGHT: basic protection, hardly ever breaks anything", 1.6],
-    ["hagezi:multi", "Multi NORMAL: all-round protection", 3.9],
-    ["hagezi:pro", "Multi PRO: extended protection (recommended)", 4.5],
-    ["hagezi:pro.plus", "Multi PRO++: more aggressive", 4.9],
-    ["hagezi:ultimate", "Multi ULTIMATE: maximum, breaks sites", 5.4],
+// The lists offered, grouped by what they are for (the same groups as
+// dnslists/defaults.toml), the most useful first in each group; approximate
+// size in MB. HaGeZi's lists (https://github.com/hagezi/dns-blocklists,
+// GPL-3.0, "hagezi:<file>", adblock format): Light to Ultimate build on each
+// other (the defaults still put a bigger one into each higher level, so the
+// lower levels stay small). RPiList's lists
+// (https://github.com/RPiList/specials/blob/master/Blocklisten.md) go by
+// their file name. The Shunt's own lists go by URL; the 4th field is the
+// short name shown for them.
+const SHUNT_LISTS = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/";
+const LIST_GROUPS = [
+  ["Ads and tracking (HaGeZi Light to Ultimate build on each other: one is enough)", [
+    ["hagezi:light", "Multi LIGHT: basic protection, hardly ever breaks anything", 2.3],
+    ["hagezi:multi", "Multi NORMAL: all-round protection", 4.2],
+    ["hagezi:pro", "Multi PRO: extended protection (recommended)", 5.4],
+    ["hagezi:pro.plus", "Multi PRO++: more aggressive", 5.7],
+    ["hagezi:ultimate", "Multi ULTIMATE: maximum, breaks sites", 6.4],
+    [SHUNT_LISTS + "shunt-extra.txt", "The Shunt's own list: Apple telemetry, cookie consent services, Google video ad insertion", 0, "shunt-extra"],
+    ["hagezi:popupads", "pop-up ads", 1.5],
+    ["easylist", "ads and tracking – the starter list", 4.2],
+    [SHUNT_LISTS + "superadblocktest.txt", "hosts of superadblocktest.com – breaks YouTube, Instagram, VK", 0, "superadblocktest"],
   ]],
-  ["HaGeZi – threats, scams and pop-ups", [
-    ["hagezi:tif.mini", "threat intelligence (mini): malware, phishing, C2", 4.4],
-    ["hagezi:tif.medium", "threat intelligence (medium)", 14.5],
-    ["hagezi:fake", "scams, fake shops and fake sites", 0.4],
-    ["hagezi:popupads", "pop-up ads", 1],
+  ["Malware and phishing", [
+    ["hagezi:tif.mini", "threat intelligence (mini): malware, phishing, C2", 2.8],
+    ["hagezi:tif.medium", "threat intelligence (medium)", 7.7],
+    ["hagezi:tif", "threat intelligence (full)", 18.3],
+    ["malware", "malware", 20.4],
+    ["Phishing-Angriffe", "phishing", 3.6],
+    ["DomainSquatting1", "domain squatting 1", 33],
+    ["DomainSquatting2", "domain squatting 2", 19.6],
   ]],
-  ["HaGeZi – Windows", [
-    ["hagezi:native.winoffice", "Windows, Office and MSN telemetry", 0],
-  ]],
-];
-
-// RPiList lists (https://github.com/RPiList/specials/blob/master/Blocklisten.md),
-// grouped like on the RPiList page; approximate size in MB.
-const RPILIST_GROUPS = [
-  ["Ads", [
-    ["easylist", "ads and tracking – the starter list", 3.8],
-    ["spam.mails", "spam senders", 4.4],
-  ]],
-  ["Malware", [
-    ["malware", "malware", 14.9],
-  ]],
-  ["Phishing and scam", [
-    ["Phishing-Angriffe", "phishing", 4.2],
+  ["Scams, fake shops and spam", [
+    ["hagezi:fake", "scams, fake shops and fake sites", 0.2],
+    ["notserious", "dubious shops and sites", 5.8],
+    ["Corona-Blocklist", "corona fakes", 7.6],
     ["crypto", "crypto scams and mining", 2.7],
+    ["spam.mails", "spam senders", 4.5],
     ["Fake-Science", "fake science", 0],
-    ["Corona-Blocklist", "corona fakes", 7.5],
-  ]],
-  ["Fake shops and subscription traps", [
-    ["notserious", "dubious shops and sites", 2.2],
     ["Streaming", "streaming sites", 0.5],
   ]],
-  ["Domain squatting", [
-    ["DomainSquatting1", "domain squatting 1", 32.9],
-    ["DomainSquatting2", "domain squatting 2", 18.8],
-  ]],
-  ["Tracking and telemetry", [
+  ["Device and vendor telemetry", [
+    ["hagezi:native.winoffice", "Windows, Office and MSN telemetry", 0],
     ["Win10Telemetry", "Windows telemetry", 0],
     ["MS-Office-Telemetry", "MS Office telemetry", 0],
   ]],
-  ["Youth protection", [
+  ["Adult content, gambling and youth protection", [
     ["child-protection", "child protection", 5.9],
-    ["gambling", "gambling", 40],
-    ["DatingSites", "dating sites", 7.3],
-    ["proxies", "proxy and anonymiser services", 3.6],
-    ...[1, 2, 3, 4, 5, 6].map((i) => ["pornblock" + i, T("adult content {n}", { n: i }), i === 6 ? 7.2 : 33]),
+    ["DatingSites", "dating sites", 7.7],
+    ["gambling", "gambling", 46.7],
+    ...[1, 2, 3, 4, 5, 6].map((i) => ["pornblock" + i, T("adult content {n}", { n: i }), i === 6 ? 12 : 33]),
   ]],
   ["Other", [
     ["SupportingRussia", "companies supporting Russia", 0],
+    ["proxies", "proxy and anonymiser services", 3.6],
     ["Overblock", "aggressive, breaks sites", 0],
   ]],
 ];
@@ -71,7 +65,7 @@ const RPILIST_GROUPS = [
 const WIN_ONLY = new Set(["Win10Telemetry", "MS-Office-Telemetry", "hagezi:native.winoffice"]);
 function offeredGroups() {
   const win = !!status && status.platform === "windows";
-  return [...HAGEZI_GROUPS, ...RPILIST_GROUPS].map(([cat, list]) => [cat, list.filter(([n]) => win || !WIN_ONLY.has(n))]).filter(([, list]) => list.length);
+  return LIST_GROUPS.map(([cat, list]) => [cat, list.filter(([n]) => win || !WIN_ONLY.has(n))]).filter(([, list]) => list.length);
 }
 const LEVELS = ["low", "normal", "paranoid"];
 
@@ -105,7 +99,7 @@ function renderFilter() {
   const rows = groups.flatMap(([cat, list]) => [cat, ...list]);
   $("#f-lists").replaceChildren(...rows.map((row) => {
     if (typeof row === "string") return el("tr", { class: "grouprow" }, el("th", { colspan: 6, style: "text-align:left;padding-top:14px" }, row));
-    const [name, desc, mb] = row;
+    const [name, desc, mb, label] = row;
     const cells = LEVELS.map((l, i) => el("td", {}, el("input", {
       type: "checkbox", title: T(l) + (used.has(l) ? "" : T(" – level not in use, nothing is downloaded")),
       // a level has the lists of the levels below it
@@ -124,7 +118,7 @@ function renderFilter() {
       },
     })));
     return el("tr", {},
-      el("td", { class: name.startsWith("https://") ? "mono" : "" }, el("b", {}, name)),
+      el("td", { class: name.startsWith("https://") && !label ? "mono" : "", title: label ? name : null }, el("b", {}, label || name)),
       el("td", { class: "muted" }, T(desc) + (mb ? " · " + mb + " MB" : ""), mb >= 30 ? el("span", { style: "color:var(--warn)" }, " – big") : ""),
       ...cells,
       el("td", {}, mb === null ? el("button", { class: "iconbtn", title: "remove", onclick: () => {

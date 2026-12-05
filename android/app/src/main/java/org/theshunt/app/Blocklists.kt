@@ -33,24 +33,36 @@ object Blocklists {
     private fun hagezi(name: String, file: String, what: String, mb: Double) = Entry(name, what, mb, "$HAGEZI$file.txt")
 
     /**
-     * The lists of the desktop's DNS filter tab, grouped the same way (see
-     * internal/ui/static/filter.js), without what a phone does not have:
+     * The lists of the desktop's DNS filter tab, grouped the same way by what
+     * they are for (see internal/ui/static/filter.js and dnslists/defaults.toml),
+     * the most useful first in each group, without what a phone does not have:
      * Windows and Office telemetry, smart-TV lists.
      */
     val GROUPS: List<Pair<String, List<Entry>>> = listOf(
-        // Light, Pro and Pro++ build on each other (a "mini" is the same list, smaller): one of them is enough
-        "HaGeZi – all-round" to listOf(
-            hagezi("hagezi-light", "light", "Multi LIGHT: basic protection, hardly ever breaks anything", 1.6),
-            hagezi("hagezi-pro-mini", "pro.mini", "Multi PRO mini: extended protection, made for phones (recommended)", 1.8),
-            hagezi("hagezi-pro", "pro", "Multi PRO: extended protection", 4.5),
-            hagezi("hagezi-pro-plus-mini", "pro.plus.mini", "Multi PRO++ mini: more aggressive", 2.1),
+        // HaGeZi Light, Pro and Pro++ build on each other (a "mini" is the same list, smaller): one of them is enough
+        "Ads and tracking" to listOf(
+            hagezi("hagezi-light", "light", "Multi LIGHT: basic protection, hardly ever breaks anything", 2.3),
+            hagezi("hagezi-pro-mini", "pro.mini", "Multi PRO mini: extended protection, made for phones (recommended)", 2.8),
+            hagezi("hagezi-pro", "pro", "Multi PRO: extended protection", 5.4),
+            hagezi("hagezi-pro-plus-mini", "pro.plus.mini", "Multi PRO++ mini: more aggressive", 2.9),
+            Entry("shunt-extra", "Own list: Apple telemetry, cookie consent services, Google video ad insertion", 0.0, SHUNT_EXTRA),
+            hagezi("hagezi-popupads", "popupads", "Pop-up ads", 1.5),
+            Entry("easylist", "Ads and tracking – the starter list", 4.2),
+            Entry("superadblocktest", "Hosts of superadblocktest.com – breaks YouTube, Instagram, VK", 0.0, SUPERADBLOCKTEST),
         ),
-        "HaGeZi – threats, scams and pop-ups" to listOf(
-            hagezi("hagezi-tif-mini", "tif.mini", "Threat intelligence (mini): malware, phishing, C2", 4.4),
-            hagezi("hagezi-fake", "fake", "Scams, fake shops and fake sites", 0.4),
-            hagezi("hagezi-popupads", "popupads", "Pop-up ads", 1.0),
+        "Malware and phishing" to listOf(
+            hagezi("hagezi-tif-mini", "tif.mini", "Threat intelligence (mini): malware, phishing, C2", 2.8),
+            Entry("malware", "Malware", 20.4),
+            Entry("Phishing-Angriffe", "Phishing", 3.6),
+            Entry("DomainSquatting1", "Domain squatting 1", 33.0), Entry("DomainSquatting2", "Domain squatting 2", 19.6),
         ),
-        "HaGeZi – trackers built into devices" to listOf(
+        "Scams, fake shops and spam" to listOf(
+            hagezi("hagezi-fake", "fake", "Scams, fake shops and fake sites", 0.2),
+            Entry("notserious", "Dubious shops and sites", 5.8), Entry("Corona-Blocklist", "Corona fakes", 7.6),
+            Entry("crypto", "Crypto scams and mining", 2.7), Entry("spam.mails", "Spam senders", 4.5),
+            Entry("Fake-Science", "Fake science"), Entry("Streaming", "Streaming sites", 0.5),
+        ),
+        "Device and vendor telemetry" to listOf(
             hagezi("hagezi-native-samsung", "native.samsung", "Samsung", 0.0),
             hagezi("hagezi-native-xiaomi", "native.xiaomi", "Xiaomi", 0.0),
             hagezi("hagezi-native-huawei", "native.huawei", "Huawei", 0.0),
@@ -58,27 +70,16 @@ object Blocklists {
             hagezi("hagezi-native-vivo", "native.vivo", "Vivo", 0.0),
             hagezi("hagezi-native-amazon", "native.amazon", "Amazon", 0.0),
             hagezi("hagezi-native-tiktok", "native.tiktok", "TikTok fingerprinting", 0.0),
+            Entry("samsung", "Samsung telemetry"),
         ),
-        "The Shunt" to listOf(
-            Entry("shunt-extra", "Own list: Apple telemetry, cookie consent services, Google video ad insertion", 0.0, SHUNT_EXTRA),
-            Entry("superadblocktest", "Hosts of superadblocktest.com – breaks YouTube, Instagram, VK", 0.0, SUPERADBLOCKTEST),
+        "Adult content, gambling and youth protection" to listOf(
+            Entry("child-protection", "Child protection", 5.9), Entry("DatingSites", "Dating sites", 7.7),
+            Entry("gambling", "Gambling", 46.7),
+        ) + (1..6).map { Entry("pornblock$it", "Adult content $it", if (it == 6) 12.0 else 33.0) },
+        "Other" to listOf(
+            Entry("SupportingRussia", "Companies supporting Russia"), Entry("proxies", "Proxy and anonymiser services", 3.6),
+            Entry("Overblock", "Aggressive, breaks sites"),
         ),
-        "Ads" to listOf(Entry("easylist", "Ads and tracking – the starter list", 3.8), Entry("spam.mails", "Spam senders", 4.4)),
-        "Malware" to listOf(Entry("malware", "Malware", 14.9)),
-        "Phishing and scam" to listOf(
-            Entry("Phishing-Angriffe", "Phishing", 4.2), Entry("crypto", "Crypto scams and mining", 2.7),
-            Entry("Fake-Science", "Fake science"), Entry("Corona-Blocklist", "Corona fakes", 7.5),
-        ),
-        "Fake shops and subscription traps" to listOf(Entry("notserious", "Dubious shops and sites", 2.2), Entry("Streaming", "Streaming sites", 0.5)),
-        "Domain squatting" to listOf(
-            Entry("DomainSquatting1", "Domain squatting 1", 32.9), Entry("DomainSquatting2", "Domain squatting 2", 18.8),
-        ),
-        "Tracking and telemetry" to listOf(Entry("samsung", "Samsung telemetry")),
-        "Youth protection" to listOf(
-            Entry("child-protection", "Child protection", 5.9), Entry("gambling", "Gambling", 40.0),
-            Entry("DatingSites", "Dating sites", 7.3), Entry("proxies", "Proxy and anonymiser services", 3.6),
-        ) + (1..6).map { Entry("pornblock$it", "Adult content $it", if (it == 6) 7.2 else 33.0) },
-        "Other" to listOf(Entry("SupportingRussia", "Companies supporting Russia"), Entry("Overblock", "Aggressive, breaks sites")),
     )
 
     /** Name to short description, all groups. */
