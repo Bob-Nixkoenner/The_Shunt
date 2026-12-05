@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- **DNS filter: lists sorted by what they are for.** `dnslists/defaults.toml` gives every list a group (ads and tracking, malware and phishing, scams/fake shops/spam, device and vendor telemetry, adult content/gambling/youth protection, other) and is kept sorted by group, level and name (a test checks it); `docs/DNS-LISTS.md` shows the group. The desktop DNS filter tab and the Android app use the same six groups instead of sorting by source (HaGeZi, RPiList). The levels keep exactly the same lists.
+- **DNS filter: lists sorted by what they are for.** `dnslists/defaults.toml` gives every list a group (ads and tracking, malware and phishing, scams/fake shops/spam/domain squatting, device and vendor telemetry, adult content/gambling/youth protection, other) and is kept sorted by group, level and name (a test checks it); `docs/DNS-LISTS.md` shows the group. The desktop DNS filter tab and the Android app use the same six groups instead of sorting by source (HaGeZi, RPiList). The levels keep exactly the same lists.
 - **DNS filter tab (desktop):** The Shunt's own lists `shunt-extra` and `superadblocktest` show under their short names in "Ads and tracking" (they were bare URLs under "Other"); `hagezi:tif` (HaGeZi's full threat feed) is offered. List sizes updated; on Android `malware` (now about 20 MB) asks before it is switched on, like the other big lists.
+- **DNS filter: groups fold and switch as a whole (desktop and Android).** Each group has a heading with an arrow (folds it; remembered, Ads and Malware start unfolded) and the number of its lists. On the desktop the heading has one box per level that switches all lists of the group at that level (a level still includes the ones below it); on Android one box switches the whole group. The box shows a dash when only some lists are on; single lists stay switchable one by one. Lists you added yourself (URLs) get a group "Own lists" of their own. Domain squatting moved to the scam group, Streaming to Other.
 
 ## v0.8.1-rc1
 
