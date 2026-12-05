@@ -30,6 +30,12 @@ object Blocklists {
      */
     class Entry(val name: String, val what: String, val mb: Double = 0.0, val url: String? = null)
 
+    /** A group of lists: [key] as in dnslists/defaults.toml (and the desktop), its title, its lists. */
+    class Group(val key: String, val title: String, val entries: List<Entry>)
+
+    /** Groups that start unfolded on the filter screen (the others are folded until opened once). */
+    val OPEN_GROUPS = setOf("ads", "threats", "custom")
+
     private fun hagezi(name: String, file: String, what: String, mb: Double) = Entry(name, what, mb, "$HAGEZI$file.txt")
 
     /**
@@ -38,9 +44,9 @@ object Blocklists {
      * the most useful first in each group, without what a phone does not have:
      * Windows and Office telemetry, smart-TV lists.
      */
-    val GROUPS: List<Pair<String, List<Entry>>> = listOf(
+    val GROUPS: List<Group> = listOf(
         // HaGeZi Light, Pro and Pro++ build on each other (a "mini" is the same list, smaller): one of them is enough
-        "Ads and tracking" to listOf(
+        Group("ads", "Ads and tracking", listOf(
             hagezi("hagezi-light", "light", "Multi LIGHT: basic protection, hardly ever breaks anything", 2.3),
             hagezi("hagezi-pro-mini", "pro.mini", "Multi PRO mini: extended protection, made for phones (recommended)", 2.8),
             hagezi("hagezi-pro", "pro", "Multi PRO: extended protection", 5.4),
@@ -49,20 +55,20 @@ object Blocklists {
             hagezi("hagezi-popupads", "popupads", "Pop-up ads", 1.5),
             Entry("easylist", "Ads and tracking – the starter list", 4.2),
             Entry("superadblocktest", "Hosts of superadblocktest.com – breaks YouTube, Instagram, VK", 0.0, SUPERADBLOCKTEST),
-        ),
-        "Malware and phishing" to listOf(
+        )),
+        Group("threats", "Malware and phishing", listOf(
             hagezi("hagezi-tif-mini", "tif.mini", "Threat intelligence (mini): malware, phishing, C2", 2.8),
             Entry("malware", "Malware", 20.4),
             Entry("Phishing-Angriffe", "Phishing", 3.6),
-            Entry("DomainSquatting1", "Domain squatting 1", 33.0), Entry("DomainSquatting2", "Domain squatting 2", 19.6),
-        ),
-        "Scams, fake shops and spam" to listOf(
+        )),
+        Group("scams", "Scams, fake shops, spam and domain squatting", listOf(
             hagezi("hagezi-fake", "fake", "Scams, fake shops and fake sites", 0.2),
             Entry("notserious", "Dubious shops and sites", 5.8), Entry("Corona-Blocklist", "Corona fakes", 7.6),
             Entry("crypto", "Crypto scams and mining", 2.7), Entry("spam.mails", "Spam senders", 4.5),
-            Entry("Fake-Science", "Fake science"), Entry("Streaming", "Streaming sites", 0.5),
-        ),
-        "Device and vendor telemetry" to listOf(
+            Entry("Fake-Science", "Fake science"),
+            Entry("DomainSquatting1", "Domain squatting 1", 33.0), Entry("DomainSquatting2", "Domain squatting 2", 19.6),
+        )),
+        Group("telemetry", "Device and vendor telemetry", listOf(
             hagezi("hagezi-native-samsung", "native.samsung", "Samsung", 0.0),
             hagezi("hagezi-native-xiaomi", "native.xiaomi", "Xiaomi", 0.0),
             hagezi("hagezi-native-huawei", "native.huawei", "Huawei", 0.0),
@@ -71,19 +77,19 @@ object Blocklists {
             hagezi("hagezi-native-amazon", "native.amazon", "Amazon", 0.0),
             hagezi("hagezi-native-tiktok", "native.tiktok", "TikTok fingerprinting", 0.0),
             Entry("samsung", "Samsung telemetry"),
-        ),
-        "Adult content, gambling and youth protection" to listOf(
+        )),
+        Group("adult", "Adult content, gambling and youth protection", listOf(
             Entry("child-protection", "Child protection", 5.9), Entry("DatingSites", "Dating sites", 7.7),
             Entry("gambling", "Gambling", 46.7),
-        ) + (1..6).map { Entry("pornblock$it", "Adult content $it", if (it == 6) 12.0 else 33.0) },
-        "Other" to listOf(
+        ) + (1..6).map { Entry("pornblock$it", "Adult content $it", if (it == 6) 12.0 else 33.0) }),
+        Group("other", "Other", listOf(
             Entry("SupportingRussia", "Companies supporting Russia"), Entry("proxies", "Proxy and anonymiser services", 3.6),
-            Entry("Overblock", "Aggressive, breaks sites"),
-        ),
+            Entry("Overblock", "Aggressive, breaks sites"), Entry("Streaming", "Streaming sites", 0.5),
+        )),
     )
 
     /** Name to short description, all groups. */
-    val ALL: Map<String, String> = GROUPS.flatMap { it.second }.associate { it.name to it.what }
+    val ALL: Map<String, String> = GROUPS.flatMap { it.entries }.associate { it.name to it.what }
 
     /** On by default. */
     val DEFAULT = listOf("hagezi-pro-mini", "Phishing-Angriffe", "shunt-extra")
@@ -97,7 +103,7 @@ object Blocklists {
         else if (name == "shunt-extra") "https://github.com/Bob-Nixkoenner/The_Shunt/blob/main/dnslists/shunt-extra.txt"
         else if (name == "superadblocktest") "https://superadblocktest.com/" else "https://github.com/RPiList/specials/blob/master/Blocklisten/$name"
 
-    private val urls: Map<String, String> = GROUPS.flatMap { it.second }.mapNotNull { e -> e.url?.let { e.name to it } }.toMap()
+    private val urls: Map<String, String> = GROUPS.flatMap { it.entries }.mapNotNull { e -> e.url?.let { e.name to it } }.toMap()
 
     /** Where a list is downloaded from. */
     fun url(name: String) = urls[name] ?: (SOURCE + name)

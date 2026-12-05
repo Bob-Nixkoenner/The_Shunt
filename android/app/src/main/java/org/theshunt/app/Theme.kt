@@ -42,6 +42,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -217,6 +219,46 @@ fun Section(title: String, modifier: Modifier = Modifier, action: (@Composable (
         }
         if (action == null) heading() else HeadRow(start = heading, end = action)
         content()
+    }
+}
+
+/**
+ * A [Section] that folds: tapping the heading (arrow, title, number of
+ * lists) shows or hides [content]; the state is kept on the device under
+ * [key], like the folded sections of the web UI. [all] adds a box on the
+ * right that switches the whole group ([onAll]); it shows a dash when only
+ * some are on. Null: no box.
+ */
+@Composable
+fun FoldSection(
+    key: String, title: String, count: Int, openByDefault: Boolean,
+    all: ToggleableState? = null, onAll: () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = LocalShunt.current
+    val prefs = LocalContext.current.getSharedPreferences("fold", Context.MODE_PRIVATE)
+    var open by remember(key) { mutableStateOf(if (prefs.contains(key)) prefs.getBoolean(key, true) else openByDefault) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.panel)
+            .border(1.dp, c.line, RoundedCornerShape(10.dp)).padding(horizontal = Gap.sectionH, vertical = Gap.sectionV),
+        verticalArrangement = Arrangement.spacedBy(Gap.rows),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).clickable(onClickLabel = T(if (open) "Fold" else "Unfold")) {
+                    open = !open
+                    prefs.edit().putBoolean(key, open).apply()
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (open) "▾" else "▸", color = c.muted, fontSize = 14.sp, modifier = Modifier.width(18.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(T(title).uppercase(), color = c.muted, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp))
+                    Text(Tn(count, "{n} list", "{n} lists"), color = c.muted, fontSize = 12.sp)
+                }
+            }
+            if (all != null) TriStateCheckbox(all, onAll)
+        }
+        if (open) content()
     }
 }
 

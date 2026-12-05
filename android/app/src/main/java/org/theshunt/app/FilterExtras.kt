@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,47 +54,57 @@ fun FilterExtras(settings: Settings, update: (Settings) -> Unit, status: JSONObj
         counts = withContext(Dispatchers.IO) { customs.associate { it.name to Blocklists.count(ctx, it.name) } }
     }
 
-    if (settings.shows("filter.custom")) Section("Own lists") {
-        Hint("Add a filter list by its web address. Format: a text file with one entry per line. Understood: example.com (exactly this name), 0.0.0.0 example.com (hosts file) and ||example.com^ (this name and all its subdomains, as in AdGuard or uBlock lists). Lines that start with # or ! are comments; everything else (wildcards, paths, rules with options) is skipped. The address must start with https://.")
-        customs.forEach { l ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap.beside)) {
-                Box(Modifier.weight(1f)) {
-                    CheckRow(l.name in settings.filterLists, { on ->
-                        update(settings.copy(filterLists = if (on) settings.filterLists + l.name else settings.filterLists - l.name))
-                    }) {
-                        Column(Modifier.weight(1f)) {
-                            Text(l.name, color = c.text, fontWeight = FontWeight.SemiBold)
-                            Text(l.url.removePrefix("https://").take(60), color = c.muted, fontSize = 12.sp, fontFamily = Mono, maxLines = 1)
-                            counts[l.name]?.takeIf { it > 0 }?.let { Text(if (it == 1) T("1 name") else T("{n} names", "n" to "%,d".format(it)), color = c.muted, fontSize = 12.sp) }
+    if (settings.shows("filter.custom")) {
+        // a group like the built-in ones: folds, and one box switches all own lists
+        val names = customs.map { it.name }
+        val n = names.count { it in settings.filterLists }
+        val all = if (names.isEmpty()) null else if (n == 0) ToggleableState.Off else if (n == names.size) ToggleableState.On else ToggleableState.Indeterminate
+        FoldSection("lists:custom", "Own lists", names.size, "custom" in Blocklists.OPEN_GROUPS, all, {
+            val on = all != ToggleableState.On
+            if (on) Thread { if (Blocklists.refresh(ctx, names)) ShuntVpnService.applyRules(ctx, Store.load(ctx)) }.start()
+            update(settings.copy(filterLists = if (on) settings.filterLists + names.filter { it !in settings.filterLists } else settings.filterLists - names.toSet()))
+        }) {
+            Hint("Add a filter list by its web address. Format: a text file with one entry per line. Understood: example.com (exactly this name), 0.0.0.0 example.com (hosts file) and ||example.com^ (this name and all its subdomains, as in AdGuard or uBlock lists). Lines that start with # or ! are comments; everything else (wildcards, paths, rules with options) is skipped. The address must start with https://.")
+            customs.forEach { l ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap.beside)) {
+                    Box(Modifier.weight(1f)) {
+                        CheckRow(l.name in settings.filterLists, { on ->
+                            update(settings.copy(filterLists = if (on) settings.filterLists + l.name else settings.filterLists - l.name))
+                        }) {
+                            Column(Modifier.weight(1f)) {
+                                Text(l.name, color = c.text, fontWeight = FontWeight.SemiBold)
+                                Text(l.url.removePrefix("https://").take(60), color = c.muted, fontSize = 12.sp, fontFamily = Mono, maxLines = 1)
+                                counts[l.name]?.takeIf { it > 0 }?.let { Text(if (it == 1) T("1 name") else T("{n} names", "n" to "%,d".format(it)), color = c.muted, fontSize = 12.sp) }
+                            }
                         }
                     }
+                    ShuntLink("Remove", {
+                        Blocklists.removeCustom(ctx, l.name)
+                        customs = Blocklists.customLists(ctx)
+                        update(settings.copy(filterLists = settings.filterLists - l.name))
+                    }, color = c.bad)
                 }
-                ShuntLink("Remove", {
-                    Blocklists.removeCustom(ctx, l.name)
-                    customs = Blocklists.customLists(ctx)
-                    update(settings.copy(filterLists = settings.filterLists - l.name))
-                }, color = c.bad)
             }
+            OutlinedTextField(label, { label = it.take(24) }, label = { Text(T("name (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(address, { address = it.trim() }, label = { Text(T("address of the list (https://…)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            ShuntButton("Add list", {
+                val l = label
+                val a = address
+                busy = true
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) { runCatching { Blocklists.addCustom(ctx, l, a) } }
+                    busy = false
+                    r.onSuccess { name ->
+                        customs = Blocklists.customLists(ctx)
+                        label = ""
+                        address = ""
+                        update(settings.copy(filterLists = settings.filterLists + name))
+                        say(T("List {name} added and switched on.", "name" to name))
+                    }.onFailure { say(it.message ?: it.javaClass.simpleName) }
+                }
+            }, kind = Tone.Ok, enabled = !busy && address.isNotBlank())
+            if (busy) Text(T("Working …"), color = c.muted, fontSize = 13.sp)
         }
-        OutlinedTextField(label, { label = it.take(24) }, label = { Text(T("name (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(address, { address = it.trim() }, label = { Text(T("address of the list (https://…)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        ShuntButton("Add list", {
-            val l = label
-            val a = address
-            busy = true
-            scope.launch {
-                val r = withContext(Dispatchers.IO) { runCatching { Blocklists.addCustom(ctx, l, a) } }
-                busy = false
-                r.onSuccess { name ->
-                    customs = Blocklists.customLists(ctx)
-                    label = ""
-                    address = ""
-                    update(settings.copy(filterLists = settings.filterLists + name))
-                    say(T("List {name} added and switched on.", "name" to name))
-                }.onFailure { say(it.message ?: it.javaClass.simpleName) }
-            }
-        }, kind = Tone.Ok, enabled = !busy && address.isNotBlank())
-        if (busy) Text(T("Working …"), color = c.muted, fontSize = 13.sp)
     }
 
     if (settings.shows("filter.recent")) Section("Recently blocked") {
