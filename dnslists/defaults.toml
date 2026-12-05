@@ -77,19 +77,7 @@ group = "threats"
 level = 1
 about = "Phishing sites"
 
-[[list]]
-name  = "DomainSquatting1"
-group = "threats"
-level = 3
-about = "Domain squatting, part 1"
-
-[[list]]
-name  = "DomainSquatting2"
-group = "threats"
-level = 3
-about = "Domain squatting, part 2"
-
-# ---- scams: Scams, fake shops and spam ----
+# ---- scams: Scams, fake shops, spam and domain squatting ----
 
 [[list]]
 name  = "Corona-Blocklist"
@@ -122,10 +110,16 @@ level = 2
 about = "Domains seen in spam mails"
 
 [[list]]
-name  = "Streaming"
+name  = "DomainSquatting1"
 group = "scams"
 level = 3
-about = "Streaming sites"
+about = "Domain squatting, part 1"
+
+[[list]]
+name  = "DomainSquatting2"
+group = "scams"
+level = 3
+about = "Domain squatting, part 2"
 
 # ---- telemetry: Device and vendor telemetry ----
 
@@ -218,3 +212,9 @@ name  = "proxies"
 group = "other"
 level = 3
 about = "Public proxies and anonymizers"
+
+[[list]]
+name  = "Streaming"
+group = "other"
+level = 3
+about = "Streaming sites"

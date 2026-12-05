@@ -21,7 +21,7 @@ Within a level the lists are sorted by what they are for, then by name.
 | Malware and phishing | [hagezi:tif.mini](https://github.com/hagezi/dns-blocklists) | HaGeZi Threat Intelligence (mini): malware, phishing and command-and-control hosts |  |
 | Malware and phishing | `malware` | Known malware hosts |  |
 | Malware and phishing | `Phishing-Angriffe` | Phishing sites |  |
-| Scams, fake shops and spam | `Corona-Blocklist` | Scam and fake-shop sites that used the pandemic |  |
+| Scams, fake shops, spam and domain squatting | `Corona-Blocklist` | Scam and fake-shop sites that used the pandemic |  |
 | Other | `SupportingRussia` | Sites supporting the Russian war of aggression |  |
 
 ## Level 2 – Normal
@@ -30,10 +30,10 @@ Within a level the lists are sorted by what they are for, then by name.
 |---|---|---|---|
 | Ads and tracking | [hagezi:pro](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi PRO: extended protection against ads, trackers, telemetry, scams and cryptojacking (the maintainer's recommendation) |  |
 | Ads and tracking | [shunt-extra](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt) | The Shunt's own list (dnslists/shunt-extra.txt): names the big lists miss - Apple telemetry, cookie consent services, Google video ad insertion |  |
-| Scams, fake shops and spam | `crypto` | Cryptojacking and crypto scams |  |
-| Scams, fake shops and spam | `Fake-Science` | Fake science and misinformation sites |  |
-| Scams, fake shops and spam | `notserious` | Fake shops and dubious offers |  |
-| Scams, fake shops and spam | `spam.mails` | Domains seen in spam mails |  |
+| Scams, fake shops, spam and domain squatting | `crypto` | Cryptojacking and crypto scams |  |
+| Scams, fake shops, spam and domain squatting | `Fake-Science` | Fake science and misinformation sites |  |
+| Scams, fake shops, spam and domain squatting | `notserious` | Fake shops and dubious offers |  |
+| Scams, fake shops, spam and domain squatting | `spam.mails` | Domains seen in spam mails |  |
 | Device and vendor telemetry | `MS-Office-Telemetry` | Microsoft Office telemetry | windows |
 | Device and vendor telemetry | `Win10Telemetry` | Windows 10 telemetry | windows |
 
@@ -43,9 +43,8 @@ Within a level the lists are sorted by what they are for, then by name.
 |---|---|---|---|
 | Ads and tracking | [hagezi:pro.plus](https://github.com/hagezi/dns-blocklists) | HaGeZi Multi PRO++: more aggressive than PRO, some sites may need an allow entry |  |
 | Ads and tracking | [superadblocktest](https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt) | The hosts superadblocktest.com tests (synced weekly, dnslists/superadblocktest.txt) - includes YouTube playback, Instagram and VK hosts, expect breakage |  |
-| Malware and phishing | `DomainSquatting1` | Domain squatting, part 1 |  |
-| Malware and phishing | `DomainSquatting2` | Domain squatting, part 2 |  |
-| Scams, fake shops and spam | `Streaming` | Streaming sites |  |
+| Scams, fake shops, spam and domain squatting | `DomainSquatting1` | Domain squatting, part 1 |  |
+| Scams, fake shops, spam and domain squatting | `DomainSquatting2` | Domain squatting, part 2 |  |
 | Adult content, gambling and youth protection | `child-protection` | Child protection |  |
 | Adult content, gambling and youth protection | `DatingSites` | Dating sites |  |
 | Adult content, gambling and youth protection | `gambling` | Gambling and betting |  |
@@ -57,3 +56,4 @@ Within a level the lists are sorted by what they are for, then by name.
 | Adult content, gambling and youth protection | `pornblock6` | Adult content, part 6 |  |
 | Other | `Overblock` | Very broad list - blocks a lot, expect breakage |  |
 | Other | `proxies` | Public proxies and anonymizers |  |
+| Other | `Streaming` | Streaming sites |  |

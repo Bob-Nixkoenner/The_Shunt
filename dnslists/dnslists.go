@@ -18,7 +18,7 @@ var defaultsTOML []byte
 var Groups = []struct{ Key, Title string }{
 	{"ads", "Ads and tracking"},
 	{"threats", "Malware and phishing"},
-	{"scams", "Scams, fake shops and spam"},
+	{"scams", "Scams, fake shops, spam and domain squatting"},
 	{"telemetry", "Device and vendor telemetry"},
 	{"adult", "Adult content, gambling and youth protection"},
 	{"other", "Other"},
