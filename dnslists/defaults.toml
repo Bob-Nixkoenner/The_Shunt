@@ -32,6 +32,13 @@ level = 1
 about = "HaGeZi Multi LIGHT: basic protection against ads, trackers and telemetry, hardly ever breaks anything"
 
 [[list]]
+name  = "frogeye-firstparty"
+url   = "https://hostfiles.frogeye.fr/firstparty-trackers.txt"
+group = "ads"
+level = 2
+about = "Frogeye first-party trackers (MIT): trackers hidden under a site's own subdomain (CNAME cloaking), which the other lists mostly miss"
+
+[[list]]
 name  = "hagezi:pro"
 group = "ads"
 level = 2
@@ -42,13 +49,27 @@ name  = "shunt-extra"
 url   = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt"
 group = "ads"
 level = 2
-about = "The Shunt's own list (dnslists/shunt-extra.txt): names the big lists miss - Apple telemetry, cookie consent services, Google video ad insertion"
+about = "The Shunt's own list (dnslists/shunt-extra.txt): names the big lists miss - Apple telemetry, Google video ad insertion"
 
 [[list]]
 name  = "hagezi:pro.plus"
 group = "ads"
 level = 3
 about = "HaGeZi Multi PRO++: more aggressive than PRO, some sites may need an allow entry"
+
+[[list]]
+name  = "oisd-big"
+url   = "https://big.oisd.nl/"
+group = "ads"
+level = 3
+about = "OISD big (GPL-3.0, updated hourly): ads, tracking, malware - \"block, don't break\"; about 17 % names the other lists lack"
+
+[[list]]
+name  = "shunt-strict"
+url   = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-strict.txt"
+group = "ads"
+level = 3
+about = "The Shunt's own strict list (dnslists/shunt-strict.txt): cookie consent services - the banner goes away, sites that wait for consent may stay empty"
 
 [[list]]
 name  = "superadblocktest"
@@ -92,22 +113,10 @@ level = 2
 about = "Cryptojacking and crypto scams"
 
 [[list]]
-name  = "Fake-Science"
-group = "scams"
-level = 2
-about = "Fake science and misinformation sites"
-
-[[list]]
 name  = "notserious"
 group = "scams"
 level = 2
 about = "Fake shops and dubious offers"
-
-[[list]]
-name  = "spam.mails"
-group = "scams"
-level = 2
-about = "Domains seen in spam mails"
 
 [[list]]
 name  = "DomainSquatting1"
@@ -120,6 +129,18 @@ name  = "DomainSquatting2"
 group = "scams"
 level = 3
 about = "Domain squatting, part 2"
+
+[[list]]
+name  = "Fake-Science"
+group = "scams"
+level = 3
+about = "Fake science and misinformation sites"
+
+[[list]]
+name  = "spam.mails"
+group = "scams"
+level = 3
+about = "Domains seen in spam mails"
 
 # ---- telemetry: Device and vendor telemetry ----
 
@@ -196,12 +217,6 @@ about = "Adult content, part 6"
 # ---- other: Other ----
 
 [[list]]
-name  = "SupportingRussia"
-group = "other"
-level = 1
-about = "Sites supporting the Russian war of aggression"
-
-[[list]]
 name  = "Overblock"
 group = "other"
 level = 3
@@ -218,3 +233,9 @@ name  = "Streaming"
 group = "other"
 level = 3
 about = "Streaming sites"
+
+[[list]]
+name  = "SupportingRussia"
+group = "other"
+level = 3
+about = "Sites supporting the Russian war of aggression"

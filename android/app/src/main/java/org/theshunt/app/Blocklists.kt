@@ -21,6 +21,9 @@ object Blocklists {
     /** The Shunt's own list (dnslists/shunt-extra.txt in the repo): names the big lists miss. */
     const val SHUNT_EXTRA = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-extra.txt"
 
+    /** The Shunt's strict list (dnslists/shunt-strict.txt): cookie consent services. Opt-in: sites that wait for consent may stay empty. */
+    const val SHUNT_STRICT = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/shunt-strict.txt"
+
     /** The hosts superadblocktest.com tests (dnslists/superadblocktest.txt, synced weekly by a workflow). Opt-in: breaks YouTube, Instagram, VK. */
     const val SUPERADBLOCKTEST = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/superadblocktest.txt"
 
@@ -51,7 +54,10 @@ object Blocklists {
             hagezi("hagezi-pro-mini", "pro.mini", "Multi PRO mini: extended protection, made for phones (recommended)", 2.8),
             hagezi("hagezi-pro", "pro", "Multi PRO: extended protection", 5.4),
             hagezi("hagezi-pro-plus-mini", "pro.plus.mini", "Multi PRO++ mini: more aggressive", 2.9),
-            Entry("shunt-extra", "Own list: Apple telemetry, cookie consent services, Google video ad insertion", 0.0, SHUNT_EXTRA),
+            Entry("shunt-extra", "Own list: Apple telemetry, Google video ad insertion", 0.0, SHUNT_EXTRA),
+            Entry("frogeye-firstparty", "Frogeye: trackers hidden under a site's own subdomain", 0.4, "https://hostfiles.frogeye.fr/firstparty-trackers.txt"),
+            Entry("oisd-big", "OISD big: ads, tracking, malware – \"block, don't break\"", 4.9, "https://big.oisd.nl/"),
+            Entry("shunt-strict", "Own strict list: cookie consent services – sites that wait for consent may stay empty", 0.0, SHUNT_STRICT),
             hagezi("hagezi-popupads", "popupads", "Pop-up ads", 1.5),
             Entry("easylist", "Ads and tracking – the starter list", 4.2),
             Entry("superadblocktest", "Hosts of superadblocktest.com – breaks YouTube, Instagram, VK", 0.0, SUPERADBLOCKTEST),
@@ -100,7 +106,9 @@ object Blocklists {
     /** Web page of a list (shown when its name is tapped). */
     fun page(name: String) =
         if (name.startsWith("hagezi-")) "https://github.com/hagezi/dns-blocklists"
-        else if (name == "shunt-extra") "https://github.com/Bob-Nixkoenner/The_Shunt/blob/main/dnslists/shunt-extra.txt"
+        else if (name == "shunt-extra" || name == "shunt-strict") "https://github.com/Bob-Nixkoenner/The_Shunt/blob/main/dnslists/$name.txt"
+        else if (name == "frogeye-firstparty") "https://hostfiles.frogeye.fr/"
+        else if (name == "oisd-big") "https://oisd.nl/"
         else if (name == "superadblocktest") "https://superadblocktest.com/" else "https://github.com/RPiList/specials/blob/master/Blocklisten/$name"
 
     private val urls: Map<String, String> = GROUPS.flatMap { it.entries }.mapNotNull { e -> e.url?.let { e.name to it } }.toMap()
