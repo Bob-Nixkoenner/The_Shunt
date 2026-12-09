@@ -120,10 +120,10 @@ func (d *Daemon) openPorts() api.Listening {
 				p.Blocked = !p.LANOnly
 			}
 		}
-		// reachable from the internet: waits on every or on a public
-		// address, is not blocked, and either nothing filters (open/off) or
-		// the uplink itself is public
-		p.Public = reachableFromInternet(p, a, in == nil || in.Mode == config.InboundOpen, out.PublicV4 || out.PublicV6)
+		// reachable from the internet: only with a public address of the
+		// socket's family; behind NAT only if the router forwards the port
+		p.Public = reachableFromInternet(p, a, out.PublicV4, out.PublicV6)
+		p.Forward = !p.Public && p.Exposed && !p.Blocked && !p.LANOnly && (in == nil || in.Mode == config.InboundOpen)
 		out.Ports = append(out.Ports, p)
 	}
 	sort.SliceStable(out.Ports, func(i, j int) bool {
@@ -176,10 +176,23 @@ func ifaceAddrs() (map[netip.Addr]string, map[int]string, []string) {
 	return byAddr, byIndex, phys
 }
 
-// reachableFromInternet: p waits on every or on a public address, is not
-// blocked (or LAN-only), and either nothing filters (unfiltered: inbound open
-// or off) or the uplink itself has a public address.
-func reachableFromInternet(p api.OpenPort, a netip.Addr, unfiltered, publicUplink bool) bool {
-	pubBound := p.Reach == "all" || netdetect.IsPublicV4(a) || netdetect.IsPublicV6(a)
-	return p.Exposed && !p.Blocked && !p.LANOnly && pubBound && (unfiltered || publicUplink)
+// reachableFromInternet: p is exposed and not blocked (or LAN-only), and
+// either waits on a public address itself or on every address while the
+// uplink has a public address of the socket's family. A dual-stack socket
+// on :: takes IPv4 too. Behind NAT without a global IPv6 nothing is
+// reachable unless the router forwards the port (see OpenPort.Forward).
+func reachableFromInternet(p api.OpenPort, a netip.Addr, pub4, pub6 bool) bool {
+	if !p.Exposed || p.Blocked || p.LANOnly {
+		return false
+	}
+	if netdetect.IsPublicV4(a) || netdetect.IsPublicV6(a) {
+		return true
+	}
+	if p.Reach != "all" {
+		return false
+	}
+	if a.Is4() {
+		return pub4
+	}
+	return pub6 || (pub4 && !p.V6Only)
 }

@@ -20,6 +20,24 @@ func TestDefaultsParse(t *testing.T) {
 	}
 }
 
+// defaults.toml stays sorted: by group (Groups), then level, then name - so
+// people find a list where they expect it and the levels show grouped.
+func TestDefaultsSorted(t *testing.T) {
+	d, _ := Load()
+	for i := 1; i < len(d.Lists); i++ {
+		if less(d.Lists[i], d.Lists[i-1]) {
+			t.Errorf("defaults.toml: %q (%s, level %d) belongs before %q (%s, level %d)",
+				d.Lists[i].Name, d.Lists[i].Group, d.Lists[i].Level, d.Lists[i-1].Name, d.Lists[i-1].Group, d.Lists[i-1].Level)
+		}
+	}
+}
+
+func TestUnknownGroup(t *testing.T) {
+	if _, err := parse([]byte("default_level = 2\n[[list]]\nname = \"x\"\nlevel = 1\ngroup = \"misc\"\n")); err == nil {
+		t.Error("unknown group accepted")
+	}
+}
+
 func TestPageUpToDate(t *testing.T) {
 	d, _ := Load()
 	want := Markdown(d)

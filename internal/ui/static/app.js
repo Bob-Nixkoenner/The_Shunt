@@ -625,6 +625,7 @@ async function runLeak(auto) {
       el("div", { class: "leakhead" }, routeTag(r.route), el("span", { class: "pill verdict " + r.verdict }, r.verdict.toUpperCase())),
       r.verdict === "blocked" && !r.result.ip ? el("div", { class: "muted" }, leakNote(r.note) || T("nothing gets out")) : el("div", { class: "leakkv" },
         el("span", {}, "public IP"), el("span", { class: "mono" }, r.result.ip || "–"),
+        ...(r.result.ip6 ? [el("span", {}, "public IPv6"), el("span", { class: "mono" }, r.result.ip6)] : []),
         el("span", {}, "DNS seen as"), el("span", { class: "mono" }, r.result.resolver || (r.result.tor ? T("inside Tor") : "–"))),
       r.note && !(r.verdict === "blocked" && !r.result.ip) ? el("div", { class: "muted leaknote" }, leakNote(r.note)) : ""))));
     showLeakPill(res);
@@ -690,6 +691,8 @@ async function loadUpdate() {
     $("#updbar").firstElementChild.textContent = T("Updated to {version}", { version: status.version });
     $("#upd-ver").textContent = T("– this window still runs {version}.", { version: upd.app });
     $("#updbar").children[2].textContent = "Restart the app: tray → “Restart service and app”.";
+    // this already says it all: drop the installer's "Installed. Restart…" line (a failure or a running install stays)
+    if (!updInstalling && $("#upd-step").className !== "bad") $("#upd-step").hidden = true;
   } else if (upd.available) {
     $("#updbar").firstElementChild.textContent = "Update available";
     $("#updbar").children[2].textContent = upd.can_apply ? "Checked against the release signature, then installed:" : "Run this in a terminal:";

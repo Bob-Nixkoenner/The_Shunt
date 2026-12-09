@@ -128,6 +128,10 @@ type DNSFilterStatus struct {
 	Rules  map[string]string    `json:"rules,omitempty"`
 	Lists  []blocklist.Status   `json:"lists"`
 	Stats  dnsproxy.FilterStats `json:"stats"`
+	// Levels: per level in use, how many lists are loaded, their entries
+	// added up and the different names among them (level -> counts). Empty
+	// until the first lists are loaded and counted.
+	Levels map[string]blocklist.LevelCount `json:"levels,omitempty"`
 }
 
 // TunnelStatus describes one tunnel.
@@ -577,13 +581,18 @@ type OpenPort struct {
 	// (LANOnly: only private addresses get through).
 	Blocked bool `json:"blocked,omitempty"`
 	LANOnly bool `json:"lan_only,omitempty"`
-	// Public: waits on all or a public address, nothing of The Shunt stops
-	// the network (inbound open or off, or the uplink has a public address)
-	// and it is not blocked: reachable from the internet. Shown red.
-	Public bool          `json:"public,omitempty"`
-	Owner  sockets.Owner `json:"owner"`
-	UID    uint32        `json:"uid"`
-	V6Only bool          `json:"v6only,omitempty"`
+	// Public: not blocked and waits on a public address, or on every
+	// address while the uplink has a public address of the socket's family
+	// (a dual-stack :: socket also takes IPv4): reachable from the
+	// internet. Shown red.
+	Public bool `json:"public,omitempty"`
+	// Forward: not public, but nothing of The Shunt filters it (inbound
+	// open or off), so the internet reaches it if the router forwards the
+	// port (port forwarding, UPnP).
+	Forward bool          `json:"forward,omitempty"`
+	Owner   sockets.Owner `json:"owner"`
+	UID     uint32        `json:"uid"`
+	V6Only  bool          `json:"v6only,omitempty"`
 }
 
 // InboundAsk: on a network without a profile, incoming connections are

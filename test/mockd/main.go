@@ -170,6 +170,7 @@ func main() {
 		js(w, api.Listening{Network: "", Inbound: exposedMode, Uplinks: []string{"wlan0"}, PublicV4: exposedMode != "", Ports: []api.OpenPort{
 			{Proto: "tcp", Addr: "0.0.0.0", Port: 22, Reach: "all", Exposed: true, Public: pub, Blocked: exposedMode == "closed", Owner: o("sshd")},
 			{Proto: "tcp", Addr: "0.0.0.0", Port: 8080, Reach: "all", Exposed: true, Public: pub, Blocked: exposedMode == "closed", Owner: o("python3")},
+			{Proto: "tcp", Addr: "::", Port: 27036, Reach: "all", Exposed: true, V6Only: true, Forward: exposedMode == "open", Blocked: exposedMode == "closed", Owner: o("steam")},
 			{Proto: "tcp", Addr: "127.0.0.1", Port: 631, Reach: "localhost", Owner: o("cupsd")},
 		}})
 	})
@@ -255,8 +256,14 @@ func status(cfg *config.Config) api.Status {
 			Default: "normal",
 			Routes:  map[string]string{"direct": "normal", "tunnel:work": "normal", "tunnel:home": "paranoid", "tunnel:nl": "normal"},
 			Lists:   lists,
+			// measured with the default lists on 2026-12-05
+			Levels: map[string]blocklist.LevelCount{
+				"normal":   {Lists: 12, Entries: 2296604, Unique: 1963110},
+				"paranoid": {Lists: 28, Entries: 12946364, Unique: 12217723},
+			},
 			Stats: dnsproxy.FilterStats{Blocked: 4182, ByLevel: map[string]uint64{"normal": 3790, "paranoid": 392}, Recent: []dnsproxy.Blocked{
 				rec(40*time.Second, "ads.tracker.example", "normal", "hagezi:pro", "tunnel:work"),
+				rec(90*time.Second, "http-intake.logs.eu1.telemetry.example", "normal", "https://raw.githubusercontent.com/example-lists/blocklists/main/adblock/pro.txt", "tunnel:work"),
 				rec(2*time.Minute, "metrics.example.net", "normal", "hagezi:pro", "tunnel:nl"),
 				rec(7*time.Minute, "pixel.shop.example", "paranoid", "crypto", "tunnel:home"),
 				rec(11*time.Minute, "cdn.malware.example", "normal", "malware", "direct"),

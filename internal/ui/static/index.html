@@ -100,6 +100,7 @@ select.hide-warn { margin-left: 8px; font-size: 12px; padding: 1px 24px 1px 6px;
 button.fold { padding: 0 6px; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; line-height: 1.4; }
 button.fold::before { content: "▾"; }
 section.folded > h2 > button.fold::before { content: "▸"; }
+tr.grouprow.folded button.fold::before { content: "▸"; }
 section.folded > :not(h2) { display: none !important; }
 section.folded > h2 { margin-bottom: 0; }
 h2.foldable { cursor: pointer; user-select: none; }
@@ -120,6 +121,8 @@ details.browser { border-top: 1px solid var(--line, #e5e7eb); padding: 4px 0; }
 .leakhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .leakkv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-size: 13px; color: var(--muted); }
 .leakkv .mono { color: var(--text); overflow-wrap: anywhere; }
+.recent td:first-child { overflow-wrap: anywhere; }
+.recent td.act { width: 1%; white-space: nowrap; text-align: right; vertical-align: middle; }
 .leaknote { font-size: 12px; margin-top: 4px; }
 .pill.verdict { font-size: 11px; padding: 2px 8px; }
 .pill.verdict.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); }
@@ -358,7 +361,7 @@ body.lv-opsec #torall { border-color: var(--bad); color: var(--bad); font-weight
 
   <section data-fold>
     <h2>Leak test <span class="spacer"></span><label class="muted" style="text-transform:none;letter-spacing:0;font-size:13px;display:flex;gap:6px;align-items:center;font-weight:400" title="Runs the test by itself a few seconds after a tunnel comes up or goes down"><input type="checkbox" id="leak-auto" checked> after tunnel changes</label><button id="leak">Run test</button></h2>
-    <div id="leakres" data-rows="5" class="muted">Checks every route for its public IP and DNS resolver. Contacts api.ipify.org and Google DNS (o-o.myaddr.l.google.com) through each route.</div>
+    <div id="leakres" data-rows="5" class="muted">Checks every route for its public IPv4, IPv6 and DNS resolver. Contacts api.ipify.org, api6.ipify.org and Google DNS (o-o.myaddr.l.google.com) through each route.</div>
   </section>
 </main>
 
@@ -548,6 +551,7 @@ body.lv-opsec #torall { border-color: var(--bad); color: var(--bad); font-weight
   <section class="half" data-fold>
     <h2>Statistics <span class="spacer"></span><button id="f-refresh" title="Download all lists in use again">Update lists now</button></h2>
     <div id="f-stats" class="muted"></div>
+    <div id="f-unique" class="muted" style="margin-top:4px"></div>
     <div data-rows="5" style="margin-top:8px"><table><tbody id="f-loaded"></tbody></table></div>
   </section>
 
@@ -570,7 +574,7 @@ body.lv-opsec #torall { border-color: var(--bad); color: var(--bad); font-weight
 
   <section class="half" data-fold>
     <h2>Recently blocked</h2>
-    <div data-rows="5"><table><tbody id="f-recent"></tbody></table></div>
+    <div data-rows="5"><table class="recent"><tbody id="f-recent"></tbody></table></div>
   </section>
 
   <section data-fold>

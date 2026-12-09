@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.8.1-rc2
+
+Pre-release. Since v0.8.1-rc1:
+
+- **DNS filter: an edited local list (`file:`) is used at once.** `shunt reload` reads local list files again (it kept the old names), and "Update lists" / the new `shunt filter refresh` read and apply them right away instead of after every other list has downloaded.
+- **DNS filter: a list in a home folder is refused with a hint.** The "Add lists" field dropped `~/…` paths without a word, and shuntd (ProtectHome) cannot read `/home` anyway. It now says to copy the file to `/etc/shunt/`, keeps the path in the field, and the list status names the reason too.
+- DNS page, "Recently blocked": the list is shown by a short name (`owner:file`, full URL as tooltip), the details sit under the name and the Allow button stays inside the card.
+- **DNS filter: lists sorted by what they are for.** `dnslists/defaults.toml` gives every list a group (ads and tracking, malware and phishing, scams/fake shops/spam/domain squatting, device and vendor telemetry, adult content/gambling/youth protection, other) and is kept sorted by group, level and name (a test checks it); `docs/DNS-LISTS.md` shows the group. The desktop DNS filter tab and the Android app use the same six groups instead of sorting by source (HaGeZi, RPiList). The levels keep exactly the same lists.
+- **DNS filter tab (desktop):** The Shunt's own lists `shunt-extra` and `superadblocktest` show under their short names in "Ads and tracking" (they were bare URLs under "Other"); `hagezi:tif` (HaGeZi's full threat feed) is offered. List sizes updated; on Android `malware` (now about 20 MB) asks before it is switched on, like the other big lists.
+- **DNS filter: groups fold and switch as a whole (desktop and Android).** Each group has a heading with an arrow (folds it; remembered, Ads and Malware start unfolded) and the number of its lists. On the desktop the heading has one box per level that switches all lists of the group at that level (a level still includes the ones below it); on Android one box switches the whole group. The box shows a dash when only some lists are on; single lists stay switchable one by one. Lists you added yourself (URLs) get a group "Own lists" of their own. Domain squatting moved to the scam group, Streaming to Other.
+- **DNS filter tab (desktop): how many different names a level blocks.** The lists overlap, so their sizes added up overstate it. The Statistics card now shows one line per level in use, e.g. "1,963,110 different names in 'normal', from 2,296,604 entries" (the default lists on Linux, December 2026; "low" 1.32 million from 1.52 million, "paranoid" 12.2 million from 12.9 million). The daemon counts this in the background whenever the lists change, without extra memory; the status has it as `dns_filter.levels` (Linux and Windows).
+- **DNS filter levels reviewed:** cookie consent services move from `shunt-extra` (normal, Android default) to the new own list `shunt-strict` (paranoid, opt-in on Android): blocking them removes the banner but can leave sites empty that wait for consent. New in "normal": Frogeye first-party trackers (trackers hidden under a site's own subdomain, CNAME cloaking; MIT). New in "paranoid": OISD big (GPL-3.0). Moved to "paranoid": spam.mails (blocked whole mail and short-link services, breaking links in real mail), Fake-Science (judges content) and SupportingRussia (political, was even in "low"). Only the defaults change; levels you set yourself stay as they are.
+- **Leak test: IPv6.** Every route is also probed for its public IPv6 (api6.ipify.org, a name with only an AAAA record): a tunnel that shows the direct route's IPv6 is a LEAK, the block route must not get out over IPv6 either. Shown as "public IPv6" in the window, the app and `shunt leaktest`. Android/Windows now resolve names with only an AAAA record in the probe.
+- **Leak test: whose DNS resolver.** A tunnel whose resolver sits in the network of the direct connection (next to its public IP or its non-public-DNS resolver: your internet provider) gets a WARN; a passing route says whether the tunnel provider's own resolver answered, or Google / Cloudflare.
+- **Ports: "from the internet" only with a public address.** With incoming protection "open" every 0.0.0.0 port counted as reachable from the internet, also behind NAT (35 instead of 0 on a home desktop), and an IPv4 socket counted as public as soon as there was a global IPv6. Now only a public address of the socket's own family counts (a dual-stack `::` socket takes IPv4 too); an unblocked port behind NAT is marked "port forwarding": reachable only if the router forwards it.
+- **Ports: programs started by a Flatpak app show their own name.** Steam launched from a Flatpak launcher (flatpak-spawn --host) runs in the cgroup of `flatpak-session-helper` and its ports were listed under that name; now the program's name is shown (steam), the helper processes are left out.
+- **Update hint:** after an update the window shows only "this window still runs …", no longer also the installer's "Installed. Restart…" line.
+
 ## v0.8.1-rc1
 
 Pre-release. Since v0.8.0:
@@ -644,7 +662,7 @@ Installing: run the steps one by one (see README); to test a branch use
   downloaded (through the default route, resolved by Shunt itself), cached in
   `/var/cache/shunt/blocklists` and refreshed daily. Not used = not downloaded, not in
   memory. EasyList costs about 11 MB RAM, 0.4 µs per query.
-- Allowlist („Never block“), „Recently blocked“ with an Allow button, counters, “Update
+- Allowlist („Never block“), "Recently blocked" with an Allow button, counters, “Update
   lists now”; `shunt status` shows the lists.
 - Names routed on purpose with a domain rule and the Wi-Fi login browser are never filtered.
 - Lists: [RPiList/specials](https://github.com/RPiList/specials/tree/master/Blocklisten) –

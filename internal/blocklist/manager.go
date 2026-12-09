@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -51,6 +52,14 @@ type Status struct {
 	Truncated string `json:"truncated,omitempty"`
 }
 
+// LevelCount sums up the loaded lists of one level for the UI.
+type LevelCount struct {
+	Lists   int `json:"lists"`   // lists loaded
+	Entries int `json:"entries"` // their entries added up
+	// Unique: different names; a name in several lists counts once.
+	Unique int `json:"unique"`
+}
+
 type entry struct {
 	ref, url string
 	allow    bool // an allowlist
@@ -79,6 +88,10 @@ type Manager struct {
 	entries map[string]*entry
 	kick    chan struct{}
 	now     func() time.Time
+	// counts per level of the last filter published; gen numbers the
+	// publishes, so a slow count never overwrites a newer one.
+	counts map[string]LevelCount
+	gen    uint64
 }
 
 // Configure sets the filter config and the levels in use. Lists that are
@@ -111,9 +124,14 @@ func (m *Manager) Configure(cfg config.DNSFilter, used []string) {
 	}
 	var load []*entry
 	for ref, allow := range want {
-		if m.entries[ref] == nil {
-			e := &entry{ref: ref, url: cfg.ListURL(ref), allow: allow, loading: true}
+		if e := m.entries[ref]; e == nil {
+			e = &entry{ref: ref, url: cfg.ListURL(ref), allow: allow, loading: true}
 			m.entries[ref] = e
+			load = append(load, e)
+		} else if config.IsLocalList(e.url) && !e.loading {
+			// A reload reads local lists again: the user edited the file
+			// and expects `shunt reload` to pick it up.
+			e.loading = true
 			load = append(load, e)
 		}
 	}
@@ -157,11 +175,36 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 
-// Refresh updates every list now (UI button).
+// Refresh updates every list now (UI button). Local lists are read and
+// published right away; the downloads follow in the background (Run).
 func (m *Manager) Refresh() {
 	m.mu.Lock()
+	var local []*entry
 	for _, e := range m.entries {
-		e.updated, e.tried = time.Time{}, time.Time{}
+		if config.IsLocalList(e.url) && !e.loading {
+			e.loading = true
+			local = append(local, e)
+		}
+	}
+	m.mu.Unlock()
+	for _, e := range local {
+		m.loadLocal(e)
+		m.mu.Lock()
+		e.loading = false
+		m.mu.Unlock()
+	}
+	if len(local) > 0 {
+		m.publish()
+	}
+	m.refreshAll()
+}
+
+func (m *Manager) refreshAll() {
+	m.mu.Lock()
+	for _, e := range m.entries {
+		if !config.IsLocalList(e.url) {
+			e.updated, e.tried = time.Time{}, time.Time{}
+		}
 	}
 	kick := m.kick
 	m.mu.Unlock()
@@ -315,10 +358,23 @@ func (m *Manager) loadLocal(e *entry) {
 			return
 		}
 	}
+	err = homeHint(e, err)
 	m.mu.Lock()
 	e.err = err.Error()
 	m.mu.Unlock()
 	m.Log.Warn("dns filter: local list unusable", "list", e.ref, "err", err)
+}
+
+// homeHint explains a local list in a home folder: shuntd runs with
+// ProtectHome=yes and sees no file there, the bare "no such file" misleads.
+func homeHint(e *entry, err error) error {
+	p := config.LocalListPath(e.url)
+	for _, dir := range []string{"/home/", "/root/", "/run/user/"} {
+		if strings.HasPrefix(p, dir) {
+			return fmt.Errorf("%w (the service cannot read home folders: copy the list to /etc/shunt/)", err)
+		}
+	}
+	return err
 }
 
 // download fetches e. A nil list without error: not modified.
@@ -326,7 +382,7 @@ func (m *Manager) download(ctx context.Context, e *entry) (*List, string, error)
 	if config.IsLocalList(e.url) {
 		f, st, err := localOpen(e)
 		if err != nil {
-			return nil, "", err
+			return nil, "", homeHint(e, err)
 		}
 		defer f.Close()
 		r, trunc := localReader(f, st)
@@ -437,15 +493,52 @@ func (m *Manager) publish() {
 	}
 	f := NewFilter(levels, allow)
 	f.allowLists = allowLists
+	m.gen++
+	gen := m.gen
 	m.mu.Unlock()
 	if m.OnChange != nil {
 		m.OnChange(f)
 	}
+	// the counts for the status: in the background, merging the keys of
+	// 13 million names takes about half a second
+	go m.count(gen, levels)
 	// Parsing leaves a lot of garbage (one string per line) and replaced
 	// lists are free now: give that memory back to the system right away,
 	// Go would keep it for minutes (measured with 14 million names: RSS
 	// 342 -> 132 MB). Lists change at most a few times a day.
 	debug.FreeOSMemory()
+}
+
+// count sums up the lists just published for Levels. The lists never
+// change, so no lock is needed while counting; a newer publish wins.
+func (m *Manager) count(gen uint64, levels map[string][]*List) {
+	counts := make(map[string]LevelCount, len(levels))
+	for lvl, ls := range levels {
+		m.mu.Lock()
+		stale := gen != m.gen
+		m.mu.Unlock()
+		if stale {
+			return
+		}
+		c := LevelCount{Lists: len(ls), Unique: Unique(ls)}
+		for _, l := range ls {
+			c.Entries += l.Len()
+		}
+		counts[lvl] = c
+	}
+	m.mu.Lock()
+	if gen == m.gen {
+		m.counts = counts
+	}
+	m.mu.Unlock()
+}
+
+// Levels returns the counts per level in use (only levels with a loaded
+// list), as of the last filter published.
+func (m *Manager) Levels() map[string]LevelCount {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return maps.Clone(m.counts)
 }
 
 // Status lists the lists in use.

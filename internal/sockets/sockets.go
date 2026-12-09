@@ -104,6 +104,11 @@ func nameOf(cg string) (o Owner, generic bool) {
 		return o, true
 	case strings.HasPrefix(n, "user@") || strings.HasPrefix(n, "user-runtime-dir@"):
 		return o, true
+	case n == "flatpak-session-helper":
+		// programs a Flatpak app starts on the host (flatpak-spawn --host,
+		// e.g. Steam from a launcher) run in the helper's cgroup: the
+		// processes say who it is, not the unit
+		return o, true
 	case strings.HasPrefix(n, "snap."):
 		// snap.firefox.firefox-<uuid>
 		f := strings.Split(n, ".")
@@ -134,6 +139,12 @@ func nameOf(cg string) (o Owner, generic bool) {
 	}
 	o.Name = app
 	return o, app == ""
+}
+
+// helperProcs: processes of a host cgroup that are never the program the
+// user means (the flatpak session helper and its p11-kit children).
+var helperProcs = map[string]map[string]bool{
+	"flatpak-session-helper.service": {"flatpak-session": true, "flatpak-session-helper": true, "p11-kit-server": true, "p11-kit-remote": true, "flatpak-spawn": true},
 }
 
 func allDigits(s string) bool {

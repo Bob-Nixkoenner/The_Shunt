@@ -58,6 +58,7 @@ var usageEntries = []struct {
 	{`  firewall apps | forget KEY`, "stored firewall decisions / forget one (asked again next time)"},
 	{`  ports [--all] [--json]`, "open ports: who listens, reachable from where (--all: also the ones only this machine can reach)"},
 	{`  blocks`, "which programs asked for names the DNS filter blocked"},
+	{`  filter refresh`, "DNS filter: read local list files again and use them at once, then download all other lists"},
 	{`  evidence verify ARCHIVE|DIR`, "check a case archive (.tar.gz) or the evidence log: hash chain and manifest; reads files only, needs no service"},
 	{`  gateway [status]`, "devices behind this computer (gateway mode): groups, interfaces, routes"},
 	{`  inbound [trust [NAME] | keep-closed]`, "incoming protection on this network; on an unknown one: trust it as your LAN (adds a network profile, inbound = \"lan\") or keep it closed and stop asking"},
@@ -67,7 +68,7 @@ var usageEntries = []struct {
 	{`  import FILE [--name NAME] [--via tunnel:<name>] [--dns UPSTREAM] [--user USER]`, "add a WireGuard (.conf) or OpenVPN (.ovpn) tunnel; run with sudo for root-only files like /etc/wireguard/*.conf. --via makes it a second hop through that tunnel; OpenVPN logins are asked for."},
 	{`  remove NAME`, "delete a tunnel and its imported files (not while the default route, a rule or another tunnel's --via uses it)"},
 	{`  captive [--browser B]`, "Wi-Fi login page (hotel, train): opens a throwaway browser that goes direct, past the tunnels"},
-	{`  reload`, "re-read the daemon config"},
+	{`  reload`, "re-read the daemon config (and local DNS list files)"},
 	{`  restart`, "restart shuntd (tunnels reconnect; tunnelled apps are blocked meanwhile)"},
 	{`  panic on|off`, "drop all traffic except loopback / undo"},
 	{`  pass MINUTES|off`, "let everything through (direct, past tunnels and blocks) for 1-60 minutes, then back by itself; asks for the admin password"},
@@ -159,6 +160,14 @@ func main() {
 		err = ports(c, args[1:])
 	case "blocks":
 		err = blocks(c)
+	case "filter":
+		if len(args) != 2 || args[1] != "refresh" {
+			flag.Usage()
+			os.Exit(2)
+		}
+		if err = c.Do("POST", "/v1/dnsfilter/refresh", nil, nil); err == nil {
+			fmt.Println(i18n.T("Local lists read again; the other lists are downloading in the background."))
+		}
 	case "evidence":
 		err = evidenceCmd(args[1:])
 	case "gateway":
@@ -917,15 +926,15 @@ func leaktest(c *api.Client, sock string) error {
 	if err := c.Do("GET", "/v1/status", nil, &st); err != nil {
 		return err
 	}
-	fmt.Println(i18n.T("Probing every route (api.ipify.org + Google DNS)..."))
+	fmt.Println(i18n.T("Probing every route (api.ipify.org, api6.ipify.org + Google DNS)..."))
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	res := probe.LeakTest(ctx, c.Probe, st.Routes)
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ROUTE\tPUBLIC IP\tDNS RESOLVER\tRESULT")
+	fmt.Fprintln(w, "ROUTE\tPUBLIC IP\tPUBLIC IPv6\tDNS RESOLVER\tRESULT")
 	leak := false
 	for _, r := range res {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s %s\n", r.Route, dash(r.Result.IP), dash(r.Result.Resolver), strings.ToUpper(r.Verdict), probeNote(r.Note))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s %s\n", r.Route, dash(r.Result.IP), dash(r.Result.IP6), dash(r.Result.Resolver), strings.ToUpper(r.Verdict), probeNote(r.Note))
 		leak = leak || r.Verdict == "leak"
 	}
 	_ = w.Flush()
