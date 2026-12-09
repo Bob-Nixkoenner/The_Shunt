@@ -389,10 +389,11 @@ check "filter: no download attempt for a cached list" yes "$(grep -q 'list downl
 check "DoT port 853 blocked" "" "$(fetch curl -s http://10.99.0.1:853)"
 check "status shows DNS upstreams" yes "$(shunt status | gq 'tunnel:vps .*udp://10.166.0.1:53' && echo yes || echo no)"
 echo "== leak test"
+# columns: route, public IP, public IPv6 (off here: SHUNT_PROBE_IP_URL without SHUNT_PROBE_IP6_URL), resolver, result
 lt=$(SHUNT_PROBE_IP_URL=$URL fetch_long "$BIN/shunt" -s "$SOCK" leaktest)
-check "leaktest: direct ok" yes "$(grep -qE '^direct +10.99.0.2 +10.99.0.2 +OK' <<<"$lt" && echo yes || echo "no: $lt")"
-check "leaktest: tunnel ok" yes "$(grep -qE '^tunnel:vps +10.166.0.2 +10.166.0.2 +OK' <<<"$lt" && echo yes || echo "no: $lt")"
-check "leaktest: block blocked" yes "$(grep -qE '^block +- +- +BLOCKED' <<<"$lt" && echo yes || echo "no: $lt")"
+check "leaktest: direct ok" yes "$(grep -qE '^direct +10.99.0.2 +- +10.99.0.2 +OK' <<<"$lt" && echo yes || echo "no: $lt")"
+check "leaktest: tunnel ok" yes "$(grep -qE '^tunnel:vps +10.166.0.2 +- +10.166.0.2 +OK' <<<"$lt" && echo yes || echo "no: $lt")"
+check "leaktest: block blocked" yes "$(grep -qE '^block +- +- +- +BLOCKED' <<<"$lt" && echo yes || echo "no: $lt")"
 
 # speed test: every route measured from inside it; the server sees the exit address of that route
 st=$(cli timeout 120 "$BIN/shunt" -s "$SOCK" speedtest --route direct,tunnel:vps,block --rounds 1 --size-mb 2 --json 2>"$WORK/speed.err" || true)
