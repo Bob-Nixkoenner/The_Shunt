@@ -358,7 +358,7 @@ body.lv-opsec #torall { border-color: var(--bad); color: var(--bad); font-weight
 
   <section data-fold>
     <h2>Leak test <span class="spacer"></span><label class="muted" style="text-transform:none;letter-spacing:0;font-size:13px;display:flex;gap:6px;align-items:center;font-weight:400" title="Runs the test by itself a few seconds after a tunnel comes up or goes down"><input type="checkbox" id="leak-auto" checked> after tunnel changes</label><button id="leak">Run test</button></h2>
-    <div id="leakres" data-rows="5" class="muted">Checks every route for its public IP and DNS resolver. Contacts api.ipify.org and Google DNS (o-o.myaddr.l.google.com) through each route.</div>
+    <div id="leakres" data-rows="5" class="muted">Checks every route for its public IPv4, IPv6 and DNS resolver. Contacts api.ipify.org, api6.ipify.org and Google DNS (o-o.myaddr.l.google.com) through each route.</div>
   </section>
 </main>
 

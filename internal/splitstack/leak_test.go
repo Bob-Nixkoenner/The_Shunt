@@ -50,9 +50,9 @@ func TestLeakTest(t *testing.T) {
 		}
 		w.WriteMsg(r)
 	}))
-	old := probe.IPURL
-	probe.IPURL = "http://10.9.0.1/"
-	defer func() { probe.IPURL = old }()
+	old, old6 := probe.IPURL, probe.IP6URL
+	probe.IPURL, probe.IP6URL = "http://10.9.0.1/", "" // no IPv6 probe into the real internet
+	defer func() { probe.IPURL, probe.IP6URL = old, old6 }()
 
 	b64 := func(k wgtypes.Key) string { return base64.StdEncoding.EncodeToString(k[:]) }
 	spub := spriv.PublicKey()

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Leak test: IPv6.** Every route is also probed for its public IPv6 (api6.ipify.org, a name with only an AAAA record): a tunnel that shows the direct route's IPv6 is a LEAK, the block route must not get out over IPv6 either. Shown as "public IPv6" in the window, the app and `shunt leaktest`. Android/Windows now resolve names with only an AAAA record in the probe.
+- **Leak test: whose DNS resolver.** A tunnel whose resolver sits in the network of the direct connection (next to its public IP or its non-public-DNS resolver: your internet provider) gets a WARN; a passing route says whether the tunnel provider's own resolver answered, or Google / Cloudflare.
+
 ## v0.8.1-rc1
 
 Pre-release. Since v0.8.0:

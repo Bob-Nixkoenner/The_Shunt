@@ -55,6 +55,10 @@ func (e *Engine) routeNet(route string) (probe.Dial, *net.Resolver, error) {
 		if err != nil {
 			ips, err := res.LookupNetIP(ctx, "ip4", host) // tunnels may lack IPv6
 			if err != nil || len(ips) == 0 {
+				// a name with only an AAAA record (api6.ipify.org, the IPv6 probe)
+				ips, err = res.LookupNetIP(ctx, "ip6", host)
+			}
+			if err != nil || len(ips) == 0 {
 				return nil, fmt.Errorf("resolve %s: %v", host, err)
 			}
 			ip = ips[0]
@@ -65,8 +69,8 @@ func (e *Engine) routeNet(route string) (probe.Dial, *net.Resolver, error) {
 }
 
 // LeakTest checks every route like `shunt leaktest`: which public IP and
-// which DNS resolver the outside world sees (contacts api.ipify.org and
-// Google's o-o.myaddr.l.google.com through each route). JSON list of
+// which DNS resolver the outside world sees (contacts api.ipify.org,
+// api6.ipify.org and Google's o-o.myaddr.l.google.com through each route). JSON list of
 // probe.RouteResult; blocks for up to ~10 s.
 func (e *Engine) LeakTest(ctx context.Context) string {
 	routes := []string{RouteDirect, RouteBlock}

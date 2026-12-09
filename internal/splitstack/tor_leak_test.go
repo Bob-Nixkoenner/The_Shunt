@@ -153,10 +153,11 @@ func TestLeakProbeTorHandsNamesToTor(t *testing.T) {
 	}))
 	defer torSrv.Close()
 	// names only the fake Tor knows: a lookup outside of it fails
-	oi, ot := probe.IPURL, probe.TorURL
+	oi, oi6, ot := probe.IPURL, probe.IP6URL, probe.TorURL
 	probe.IPURL = "http://ip.tor-only.invalid:" + port(ipSrv.URL)
+	probe.IP6URL = "" // no IPv6 probe into the real internet
 	probe.TorURL = "http://check.tor-only.invalid:" + port(torSrv.URL)
-	defer func() { probe.IPURL, probe.TorURL = oi, ot }()
+	defer func() { probe.IPURL, probe.IP6URL, probe.TorURL = oi, oi6, ot }()
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

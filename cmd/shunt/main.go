@@ -917,15 +917,15 @@ func leaktest(c *api.Client, sock string) error {
 	if err := c.Do("GET", "/v1/status", nil, &st); err != nil {
 		return err
 	}
-	fmt.Println(i18n.T("Probing every route (api.ipify.org + Google DNS)..."))
+	fmt.Println(i18n.T("Probing every route (api.ipify.org, api6.ipify.org + Google DNS)..."))
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	res := probe.LeakTest(ctx, c.Probe, st.Routes)
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ROUTE\tPUBLIC IP\tDNS RESOLVER\tRESULT")
+	fmt.Fprintln(w, "ROUTE\tPUBLIC IP\tPUBLIC IPv6\tDNS RESOLVER\tRESULT")
 	leak := false
 	for _, r := range res {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s %s\n", r.Route, dash(r.Result.IP), dash(r.Result.Resolver), strings.ToUpper(r.Verdict), probeNote(r.Note))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s %s\n", r.Route, dash(r.Result.IP), dash(r.Result.IP6), dash(r.Result.Resolver), strings.ToUpper(r.Verdict), probeNote(r.Note))
 		leak = leak || r.Verdict == "leak"
 	}
 	_ = w.Flush()
