@@ -36,12 +36,13 @@ function renderPorts() {
     el("td", {}, reach(p)),
     el("td", {}, p.blocked ? el("span", { class: "pill ok", title: "The Shunt drops new connections from the network" }, "blocked") :
       p.lan_only ? el("span", { class: "pill warn", title: "only private addresses of this network" }, "LAN only") :
-      p.public ? el("span", { class: "pill bad", title: T("Listens on every or a public address and nothing stops the internet") }, T("internet")) : "",
+      p.public ? el("span", { class: "pill bad", title: T("Listens on a public address of this device: the internet reaches it directly") }, T("internet")) : "",
+      p.forward ? el("span", { class: "pill warn", title: T("Not blocked: the internet reaches it only if the router forwards this port (port forwarding, UPnP)") }, T("port forwarding")) : "",
       p.exposed && !p.public ? el("span", { class: "pill " + (l.network ? "warn" : "bad") }, "network") : "",
       p.tunnel ? el("span", { class: "pill warn" }, "tunnel") : "")))
     : [el("tr", {}, el("td", { class: "muted" }, "Nothing listens beyond this machine."))]));
   const notes = [];
-  if (pub.length) notes.push(el("div", { class: "banner bad", "data-lv": "inbound" }, T("⚠ {n} port(s) can be reached from the internet: this device has a public address or the incoming protection is open. Programs: {names}.", { n: pub.length, names: [...new Set(pub.map((p) => p.owner.name || "?"))].join(", ") })));
+  if (pub.length) notes.push(el("div", { class: "banner bad", "data-lv": "inbound" }, T("⚠ {n} port(s) can be reached from the internet: this device has a public address and nothing blocks them. Programs: {names}.", { n: pub.length, names: [...new Set(pub.map((p) => p.owner.name || "?"))].join(", ") })));
   else if ((l.public_v4 || l.public_v6) && exposed.length === 0 && l.inbound) notes.push(el("div", { class: "muted" }, T("This device has a public address; the incoming protection blocks the ports above.")));
   if (exposed.length && !l.network && !l.inbound) notes.push(el("div", { class: "banner bad", "data-lv": "inbound" }, T("⚠ Unknown network: {n} port(s) can be reached by everyone on it. Switch on “Incoming connections” under Configure → Privacy and protection to block them.", { n: exposed.length })));
   if (l.inbound) notes.push(el("div", { class: "muted", "data-lv": "inbound" }, (l.network ? T("Incoming protection: {mode} (network “{network}”), tunnels closed.", { mode: l.inbound, network: l.network }) : T("Incoming protection: {mode} (unknown network), tunnels closed.", { mode: l.inbound }))));

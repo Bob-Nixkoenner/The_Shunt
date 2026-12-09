@@ -170,6 +170,7 @@ func main() {
 		js(w, api.Listening{Network: "", Inbound: exposedMode, Uplinks: []string{"wlan0"}, PublicV4: exposedMode != "", Ports: []api.OpenPort{
 			{Proto: "tcp", Addr: "0.0.0.0", Port: 22, Reach: "all", Exposed: true, Public: pub, Blocked: exposedMode == "closed", Owner: o("sshd")},
 			{Proto: "tcp", Addr: "0.0.0.0", Port: 8080, Reach: "all", Exposed: true, Public: pub, Blocked: exposedMode == "closed", Owner: o("python3")},
+			{Proto: "tcp", Addr: "::", Port: 27036, Reach: "all", Exposed: true, V6Only: true, Forward: exposedMode == "open", Blocked: exposedMode == "closed", Owner: o("steam")},
 			{Proto: "tcp", Addr: "127.0.0.1", Port: 631, Reach: "localhost", Owner: o("cupsd")},
 		}})
 	})

@@ -5,6 +5,8 @@
 - **DNS filter: an edited local list (`file:`) is used at once.** `shunt reload` reads local list files again (it kept the old names), and "Update lists" / the new `shunt filter refresh` read and apply them right away instead of after every other list has downloaded.
 - **DNS filter: a list in a home folder is refused with a hint.** The "Add lists" field dropped `~/…` paths without a word, and shuntd (ProtectHome) cannot read `/home` anyway. It now says to copy the file to `/etc/shunt/`, keeps the path in the field, and the list status names the reason too.
 
+- **Ports: "from the internet" only with a public address.** With incoming protection "open" every 0.0.0.0 port counted as reachable from the internet, also behind NAT (35 instead of 0 on a home desktop), and an IPv4 socket counted as public as soon as there was a global IPv6. Now only a public address of the socket's own family counts (a dual-stack `::` socket takes IPv4 too); an unblocked port behind NAT is marked "port forwarding": reachable only if the router forwards it.
+
 ## v0.8.1-rc1
 
 Pre-release. Since v0.8.0:
