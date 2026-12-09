@@ -202,9 +202,12 @@ func (r *Resolver) Owner(cg uint64) Owner {
 	}
 	o, shared := nameOf(p)
 	o.Shared = shared
-	o.Procs = r.procs(p)
+	o.Procs = r.procs(p, helperProcs[o.Unit])
 	if o.Name == "" && len(o.Procs) > 0 {
 		o.Name = o.Procs[0]
+	}
+	if o.Name == "" && helperProcs[o.Unit] != nil { // only the helpers themselves
+		o.Name = strings.TrimSuffix(o.Unit, ".service")
 	}
 	if r.owners == nil || len(r.owners) > 4096 {
 		r.owners = map[uint64]cached{}
@@ -243,7 +246,7 @@ func (r *Resolver) scan() {
 
 // procs returns the distinct names of the oldest few processes in cgroup
 // rel, oldest first (the app before its helpers).
-func (r *Resolver) procs(rel string) []string {
+func (r *Resolver) procs(rel string, skip map[string]bool) []string {
 	raw, err := os.ReadFile(filepath.Join(r.mount, rel, "cgroup.procs"))
 	if err != nil {
 		return nil
@@ -261,7 +264,7 @@ func (r *Resolver) procs(rel string) []string {
 		if err != nil {
 			continue
 		}
-		if n := strings.TrimSpace(string(c)); n != "" && !slices.Contains(out, n) {
+		if n := strings.TrimSpace(string(c)); n != "" && !skip[n] && !slices.Contains(out, n) {
 			out = append(out, n)
 			if len(out) == 5 {
 				break

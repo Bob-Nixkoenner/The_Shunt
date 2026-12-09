@@ -176,10 +176,24 @@ function renderFilterStatus() {
     [el("tr", {}, el("td", { class: "muted" }, "No list in use."))]));
   const recent = st.recent || [];
   $("#f-recent").replaceChildren(...(recent.length ? recent.map((b) => el("tr", {},
-    el("td", { class: "mono" }, b.name),
-    el("td", { class: "muted" }, (b.app ? b.app + " · " : "") + b.level + " · " + b.list + " · " + b.route + " · " + ago(b.time)),
-    el("td", {}, el("button", { title: "never block this name", onclick: () => allow(b.name) }, "Allow")))) :
+    el("td", {}, el("div", { class: "mono" }, b.name),
+      el("div", { class: "muted", title: b.list }, [b.app, b.level, listLabel(b.list), b.route, ago(b.time)].filter(Boolean).join(" · "))),
+    el("td", { class: "act" }, el("button", { title: "never block this name", onclick: () => allow(b.name) }, "Allow")))) :
     [el("tr", {}, el("td", { class: "muted" }, "Nothing blocked yet."))]));
+}
+
+// listLabel: a short name for a list URL (full URL in the tooltip):
+// raw.githubusercontent.com/<owner>/… /<file>.txt -> "<owner>:<file>",
+// other URLs -> host + file; names that are no URL stay as they are
+function listLabel(u) {
+  if (!/^https?:\/\//.test(u || "")) return u;
+  try {
+    const x = new URL(u);
+    const parts = x.pathname.split("/").filter(Boolean);
+    const file = (parts.pop() || "").replace(/\.(txt|list|hosts)$/i, "");
+    if (x.hostname === "raw.githubusercontent.com" && parts.length) return parts[0].toLowerCase() + ":" + (file || parts[1] || "");
+    return x.hostname + (file ? "/" + file : "");
+  } catch { return u; }
 }
 
 function allow(name) {
@@ -198,14 +212,19 @@ $("#f-allow").addEventListener("input", (e) => {
   if (!m.allow.length) delete m.allow;
   markDirty();
 });
+// Paths the service cannot read: shuntd runs with ProtectHome=yes, so home
+// folders (and ~, which the service would not expand anyway) are invisible.
+const HOME_PATH = /^(?:file:)?(?:~|\/home\/|\/root\/|\/run\/user\/)/;
 // every https:// URL in a pasted text (Pi-hole adlist export, Markdown, a
-// copied block); returns the URLs and how many other lines were left out
+// copied block); returns the URLs, how many other lines were left out and
+// the paths in a home folder (refused with a hint, not dropped silently)
 function pickUrls(text) {
-  const urls = [];
+  const urls = [], home = [];
   let skipped = 0;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/\s+#.*$/, "").trim();
     if (!line || line.startsWith("#")) continue;
+    if (HOME_PATH.test(line)) { home.push(line); continue; }
     // a file on this machine: file:/path, /path or C:\path
     const local = line.match(/^(?:file:)?((?:\/|[A-Za-z]:[\\/])\S.*)$/);
     if (local && !line.startsWith("//")) { urls.push("file:" + local[1].trim()); continue; }
@@ -213,11 +232,17 @@ function pickUrls(text) {
     if (m && /^https:\/\/[^\s/]+\/\S*$/.test(m[0])) urls.push(m[0]);
     else skipped++;
   }
-  return { urls: [...new Set(urls)], skipped };
+  return { urls: [...new Set(urls)], skipped, home };
 }
+const HOME_HINT = "The service cannot read files in a home folder (~, /home, /root). Copy the list to /etc/shunt/ (e.g. sudo cp list.txt /etc/shunt/) and add /etc/shunt/list.txt.";
 $("#f-add").addEventListener("click", () => {
-  const { urls, skipped } = pickUrls($("#f-paste").value);
-  if (!urls.length) return toast("No https:// URL or file path found");
+  const { urls, skipped, home } = pickUrls($("#f-paste").value);
+  const info = $("#f-paste-info");
+  if (!urls.length) {
+    const msg = home.length ? T(HOME_HINT) : T("No https:// URL or file path found");
+    info.textContent = msg; // stays next to the field; the toast is easy to miss
+    return toast(msg);
+  }
   const lvl = $("#f-paste-level").value;
   const m = fm();
   const have = new Set(LEVELS.flatMap((l) => m[l]));
@@ -230,8 +255,8 @@ $("#f-add").addEventListener("click", () => {
     m[lvl].push(u);
     if (!have.has(u)) added++;
   }
-  $("#f-paste").value = "";
-  $("#f-paste-info").textContent = T("{n} lists read, {added} new", { n: urls.length, added }) + (skipped ? T(", {n} lines ignored (not https://)", { n: skipped }) : "") + T(" – put into “{level}” (the levels above include it)", { level: lvl });
+  $("#f-paste").value = home.join("\n"); // the refused paths stay to be fixed
+  info.textContent = T("{n} lists read, {added} new", { n: urls.length, added }) + (skipped ? T(", {n} lines ignored (not https://)", { n: skipped }) : "") + T(" – put into “{level}” (the levels above include it)", { level: lvl }) + (home.length ? " " + T(HOME_HINT) : "");
   markDirty();
   renderFilter();
 });

@@ -27,6 +27,10 @@ func TestNameOf(t *testing.T) {
 			t.Errorf("%s: %q, want %q", cg, o.Name, want)
 		}
 	}
+	// EP3: Steam started by a Flatpak launcher lives in the helper's cgroup
+	if o, generic := nameOf("user.slice/user-1000.slice/user@1000.service/app.slice/flatpak-session-helper.service"); o.Name != "" || !generic {
+		t.Errorf("flatpak-session-helper: name %q generic %v, want the process names", o.Name, generic)
+	}
 	for _, cg := range []string{"user.slice/user-1000.slice/session-2.scope", "system.slice/shuntd.service/apps/via/tunnel-home", "user.slice"} {
 		if _, generic := nameOf(cg); !generic {
 			t.Errorf("%s: not generic", cg)

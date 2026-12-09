@@ -120,6 +120,8 @@ details.browser { border-top: 1px solid var(--line, #e5e7eb); padding: 4px 0; }
 .leakhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .leakkv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-size: 13px; color: var(--muted); }
 .leakkv .mono { color: var(--text); overflow-wrap: anywhere; }
+.recent td:first-child { overflow-wrap: anywhere; }
+.recent td.act { width: 1%; white-space: nowrap; text-align: right; vertical-align: middle; }
 .leaknote { font-size: 12px; margin-top: 4px; }
 .pill.verdict { font-size: 11px; padding: 2px 8px; }
 .pill.verdict.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); }
@@ -570,7 +572,7 @@ body.lv-opsec #torall { border-color: var(--bad); color: var(--bad); font-weight
 
   <section class="half" data-fold>
     <h2>Recently blocked</h2>
-    <div data-rows="5"><table><tbody id="f-recent"></tbody></table></div>
+    <div data-rows="5"><table class="recent"><tbody id="f-recent"></tbody></table></div>
   </section>
 
   <section data-fold>
