@@ -255,6 +255,11 @@ func status(cfg *config.Config) api.Status {
 			Default: "normal",
 			Routes:  map[string]string{"direct": "normal", "tunnel:work": "normal", "tunnel:home": "paranoid", "tunnel:nl": "normal"},
 			Lists:   lists,
+			// measured with the default lists on 2026-12-05
+			Levels: map[string]blocklist.LevelCount{
+				"normal":   {Lists: 12, Entries: 2296604, Unique: 1963110},
+				"paranoid": {Lists: 28, Entries: 12946364, Unique: 12217723},
+			},
 			Stats: dnsproxy.FilterStats{Blocked: 4182, ByLevel: map[string]uint64{"normal": 3790, "paranoid": 392}, Recent: []dnsproxy.Blocked{
 				rec(40*time.Second, "ads.tracker.example", "normal", "hagezi:pro", "tunnel:work"),
 				rec(2*time.Minute, "metrics.example.net", "normal", "hagezi:pro", "tunnel:nl"),

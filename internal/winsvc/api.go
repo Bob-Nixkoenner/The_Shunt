@@ -172,7 +172,7 @@ func (s *Server) statusAll() (api.Status, error) {
 	}
 	if s.Cfg != nil {
 		if def, lists, on := s.Cfg.FilterStatus(); on {
-			fs := &api.DNSFilterStatus{Default: def, Routes: map[string]string{"all": def}, Lists: lists,
+			fs := &api.DNSFilterStatus{Default: def, Routes: map[string]string{"all": def}, Lists: lists, Levels: s.Cfg.FilterLevels(),
 				Stats: dnsproxy.FilterStats{Blocked: uint64(es.DNSBlocked), ByLevel: map[string]uint64{}}}
 			if lists == nil {
 				fs.Lists = []blocklist.Status{}
