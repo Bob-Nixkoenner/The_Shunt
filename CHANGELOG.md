@@ -7,6 +7,8 @@
 
 - **Ports: "from the internet" only with a public address.** With incoming protection "open" every 0.0.0.0 port counted as reachable from the internet, also behind NAT (35 instead of 0 on a home desktop), and an IPv4 socket counted as public as soon as there was a global IPv6. Now only a public address of the socket's own family counts (a dual-stack `::` socket takes IPv4 too); an unblocked port behind NAT is marked "port forwarding": reachable only if the router forwards it.
 
+- **Ports: programs started by a Flatpak app show their own name.** Steam launched from a Flatpak launcher (flatpak-spawn --host) runs in the cgroup of `flatpak-session-helper` and its ports were listed under that name; now the program's name is shown (steam), the helper processes are left out.
+
 ## v0.8.1-rc1
 
 Pre-release. Since v0.8.0:
