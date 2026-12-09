@@ -275,3 +275,40 @@ func TestListEntryCap(t *testing.T) {
 		t.Fatal("a short list is not truncated")
 	}
 }
+
+// DF5: an edited local list is read again by a reload (Configure with the
+// same config) and by Refresh, which publishes it at once without waiting
+// for downloads.
+func TestLocalListReread(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "local.txt")
+	if err := os.WriteFile(file, []byte("one.example\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var cur atomic.Pointer[Filter]
+	m := &Manager{Dir: filepath.Join(dir, "cache"), Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		OnChange: func(f *Filter) { cur.Store(f) }}
+	cfg := config.DNSFilter{Default: "normal", Normal: []string{"file:" + file}}
+	m.Configure(cfg, []string{"normal"})
+	waitLoaded(t, m)
+	if cur.Load().Check("normal", "one.example") == "" {
+		t.Fatal("first read")
+	}
+	// reload
+	if err := os.WriteFile(file, []byte("one.example\ntwo.example\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.Configure(cfg, []string{"normal"})
+	waitLoaded(t, m)
+	if cur.Load().Check("normal", "two.example") == "" || m.Status()[0].Entries != 2 {
+		t.Fatalf("reload did not read the edited file: %+v", m.Status())
+	}
+	// refresh: synchronous for local lists
+	if err := os.WriteFile(file, []byte("three.example\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.Refresh()
+	if f := cur.Load(); f.Check("normal", "three.example") == "" || f.Check("normal", "two.example") != "" {
+		t.Fatalf("refresh did not publish the local list at once: %+v", m.Status())
+	}
+}

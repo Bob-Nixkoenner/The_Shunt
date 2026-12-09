@@ -111,9 +111,14 @@ func (m *Manager) Configure(cfg config.DNSFilter, used []string) {
 	}
 	var load []*entry
 	for ref, allow := range want {
-		if m.entries[ref] == nil {
-			e := &entry{ref: ref, url: cfg.ListURL(ref), allow: allow, loading: true}
+		if e := m.entries[ref]; e == nil {
+			e = &entry{ref: ref, url: cfg.ListURL(ref), allow: allow, loading: true}
 			m.entries[ref] = e
+			load = append(load, e)
+		} else if config.IsLocalList(e.url) && !e.loading {
+			// A reload reads local lists again: the user edited the file
+			// and expects `shunt reload` to pick it up.
+			e.loading = true
 			load = append(load, e)
 		}
 	}
@@ -157,11 +162,36 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 
-// Refresh updates every list now (UI button).
+// Refresh updates every list now (UI button). Local lists are read and
+// published right away; the downloads follow in the background (Run).
 func (m *Manager) Refresh() {
 	m.mu.Lock()
+	var local []*entry
 	for _, e := range m.entries {
-		e.updated, e.tried = time.Time{}, time.Time{}
+		if config.IsLocalList(e.url) && !e.loading {
+			e.loading = true
+			local = append(local, e)
+		}
+	}
+	m.mu.Unlock()
+	for _, e := range local {
+		m.loadLocal(e)
+		m.mu.Lock()
+		e.loading = false
+		m.mu.Unlock()
+	}
+	if len(local) > 0 {
+		m.publish()
+	}
+	m.refreshAll()
+}
+
+func (m *Manager) refreshAll() {
+	m.mu.Lock()
+	for _, e := range m.entries {
+		if !config.IsLocalList(e.url) {
+			e.updated, e.tried = time.Time{}, time.Time{}
+		}
 	}
 	kick := m.kick
 	m.mu.Unlock()
@@ -315,10 +345,23 @@ func (m *Manager) loadLocal(e *entry) {
 			return
 		}
 	}
+	err = homeHint(e, err)
 	m.mu.Lock()
 	e.err = err.Error()
 	m.mu.Unlock()
 	m.Log.Warn("dns filter: local list unusable", "list", e.ref, "err", err)
+}
+
+// homeHint explains a local list in a home folder: shuntd runs with
+// ProtectHome=yes and sees no file there, the bare "no such file" misleads.
+func homeHint(e *entry, err error) error {
+	p := config.LocalListPath(e.url)
+	for _, dir := range []string{"/home/", "/root/", "/run/user/"} {
+		if strings.HasPrefix(p, dir) {
+			return fmt.Errorf("%w (the service cannot read home folders: copy the list to /etc/shunt/)", err)
+		}
+	}
+	return err
 }
 
 // download fetches e. A nil list without error: not modified.
@@ -326,7 +369,7 @@ func (m *Manager) download(ctx context.Context, e *entry) (*List, string, error)
 	if config.IsLocalList(e.url) {
 		f, st, err := localOpen(e)
 		if err != nil {
-			return nil, "", err
+			return nil, "", homeHint(e, err)
 		}
 		defer f.Close()
 		r, trunc := localReader(f, st)
