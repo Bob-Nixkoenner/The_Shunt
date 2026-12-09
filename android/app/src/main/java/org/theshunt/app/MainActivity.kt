@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.runtime.*
 import androidx.compose.foundation.border
 import androidx.compose.ui.Alignment
@@ -925,6 +926,7 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
     val c = LocalShunt.current
     var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var bigList by remember { mutableStateOf<Blocklists.Entry?>(null) }
+    var bigGroup by remember { mutableStateOf<List<Blocklists.Entry>?>(null) }
     val startedLists = rememberStarted()
     LaunchedEffect(settings.filterLists, startedLists) {
         while (startedLists) {
@@ -934,11 +936,12 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
             delay(5000)
         }
     }
-    fun switchOn(name: String, on: Boolean) {
-        val s = settings.copy(filterLists = if (on) settings.filterLists + name else settings.filterLists - name)
-        if (on) Thread { if (Blocklists.refresh(ctx, listOf(name))) ShuntVpnService.applyRules(ctx, Store.load(ctx)) }.start()
+    fun switchAll(names: List<String>, on: Boolean) {
+        val s = settings.copy(filterLists = if (on) settings.filterLists + names.filter { it !in settings.filterLists } else settings.filterLists - names.toSet())
+        if (on) Thread { if (Blocklists.refresh(ctx, names)) ShuntVpnService.applyRules(ctx, Store.load(ctx)) }.start()
         update(s)
     }
+    fun switchOn(name: String, on: Boolean) = switchAll(listOf(name), on)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(Gap.screen), verticalArrangement = Arrangement.spacedBy(Gap.sections)) {
         Section("DNS filter") {
             Hint("Names on these lists get no answer (NXDOMAIN). Per app: Apps → filter. Tap a list's name to see its source.")
@@ -946,8 +949,18 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
             val on = Blocklists.ALL.keys.count { it in settings.filterLists }
             Hint(T("{on} of {total} lists on. Big lists (marked) use a lot of mobile data and memory – prefer Wi-Fi.", "on" to on, "total" to Blocklists.ALL.size))
         }
-        Blocklists.GROUPS.forEach { (group, entries) ->
-            Section(group) {
+        Blocklists.GROUPS.forEach { g ->
+            val entries = g.entries
+            val n = entries.count { it.name in settings.filterLists }
+            val all = if (n == 0) ToggleableState.Off else if (n == entries.size) ToggleableState.On else ToggleableState.Indeterminate
+            // the box switches the whole group: all off when all are on, else the missing ones on (big ones asked first)
+            FoldSection("lists:" + g.key, g.title, entries.size, g.key in Blocklists.OPEN_GROUPS, all, {
+                if (all == ToggleableState.On) switchAll(entries.map { it.name }, false)
+                else {
+                    val missing = entries.filter { it.name !in settings.filterLists }
+                    if (missing.any { it.mb >= Blocklists.BIG_MB }) bigGroup = missing else switchAll(missing.map { it.name }, true)
+                }
+            }) {
                 entries.forEachIndexed { i, e ->
                     if (i > 0) HorizontalDivider(color = c.line)
                     CheckRow(e.name in settings.filterLists, { checked ->
@@ -978,6 +991,16 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
             text = { Text(T("\"{what}\" is about {mb} MB and needs a lot of memory on the phone. Switch it on?", "what" to T(e.what), "mb" to "%.0f".format(e.mb))) },
             confirmButton = { TextButton({ switchOn(e.name, true); bigList = null }) { Text(T("Switch on")) } },
             dismissButton = { TextButton({ bigList = null }) { Text(T("Cancel")) } },
+        )
+    }
+    bigGroup?.let { missing ->
+        val big = missing.filter { it.mb >= Blocklists.BIG_MB }
+        AlertDialog(
+            onDismissRequest = { bigGroup = null },
+            title = { Text(T("Big lists")) },
+            text = { Text(Tn(big.size, "One of these lists is big (about {mb} MB) and needs a lot of memory on the phone. Switch all on?", "{n} of these lists are big (together about {mb} MB) and need a lot of memory on the phone. Switch all on?", "mb" to "%.0f".format(big.sumOf { it.mb }))) },
+            confirmButton = { TextButton({ switchAll(missing.map { it.name }, true); bigGroup = null }) { Text(T("Switch all on")) } },
+            dismissButton = { TextButton({ bigGroup = null }) { Text(T("Cancel")) } },
         )
     }
 }

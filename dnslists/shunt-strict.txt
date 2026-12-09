@@ -1,0 +1,12 @@
+! The Shunt - own strict DNS blocklist (adblock format: ||name^ also blocks subdomains)
+! Names that may break sites, so not in shunt-extra.txt: used by the
+! "paranoid" level on the desktop, opt-in on Android. Add a line, open a
+! pull request.
+!
+! Cookie consent and privacy-portal services: the banner goes away, but
+! sites that show their content only after consent may stay empty
+||privacyportal.onetrust.com^
+||consentcdn.cookiebot.com^
+||consent.trustarc.com^
+||cdn.privacy-mgmt.com^
+||app.usercentrics.eu^

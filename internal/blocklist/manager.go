@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -51,6 +52,14 @@ type Status struct {
 	Truncated string `json:"truncated,omitempty"`
 }
 
+// LevelCount sums up the loaded lists of one level for the UI.
+type LevelCount struct {
+	Lists   int `json:"lists"`   // lists loaded
+	Entries int `json:"entries"` // their entries added up
+	// Unique: different names; a name in several lists counts once.
+	Unique int `json:"unique"`
+}
+
 type entry struct {
 	ref, url string
 	allow    bool // an allowlist
@@ -79,6 +88,10 @@ type Manager struct {
 	entries map[string]*entry
 	kick    chan struct{}
 	now     func() time.Time
+	// counts per level of the last filter published; gen numbers the
+	// publishes, so a slow count never overwrites a newer one.
+	counts map[string]LevelCount
+	gen    uint64
 }
 
 // Configure sets the filter config and the levels in use. Lists that are
@@ -480,15 +493,52 @@ func (m *Manager) publish() {
 	}
 	f := NewFilter(levels, allow)
 	f.allowLists = allowLists
+	m.gen++
+	gen := m.gen
 	m.mu.Unlock()
 	if m.OnChange != nil {
 		m.OnChange(f)
 	}
+	// the counts for the status: in the background, merging the keys of
+	// 13 million names takes about half a second
+	go m.count(gen, levels)
 	// Parsing leaves a lot of garbage (one string per line) and replaced
 	// lists are free now: give that memory back to the system right away,
 	// Go would keep it for minutes (measured with 14 million names: RSS
 	// 342 -> 132 MB). Lists change at most a few times a day.
 	debug.FreeOSMemory()
+}
+
+// count sums up the lists just published for Levels. The lists never
+// change, so no lock is needed while counting; a newer publish wins.
+func (m *Manager) count(gen uint64, levels map[string][]*List) {
+	counts := make(map[string]LevelCount, len(levels))
+	for lvl, ls := range levels {
+		m.mu.Lock()
+		stale := gen != m.gen
+		m.mu.Unlock()
+		if stale {
+			return
+		}
+		c := LevelCount{Lists: len(ls), Unique: Unique(ls)}
+		for _, l := range ls {
+			c.Entries += l.Len()
+		}
+		counts[lvl] = c
+	}
+	m.mu.Lock()
+	if gen == m.gen {
+		m.counts = counts
+	}
+	m.mu.Unlock()
+}
+
+// Levels returns the counts per level in use (only levels with a loaded
+// list), as of the last filter published.
+func (m *Manager) Levels() map[string]LevelCount {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return maps.Clone(m.counts)
 }
 
 // Status lists the lists in use.

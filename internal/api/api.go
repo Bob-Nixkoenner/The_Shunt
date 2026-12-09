@@ -128,6 +128,10 @@ type DNSFilterStatus struct {
 	Rules  map[string]string    `json:"rules,omitempty"`
 	Lists  []blocklist.Status   `json:"lists"`
 	Stats  dnsproxy.FilterStats `json:"stats"`
+	// Levels: per level in use, how many lists are loaded, their entries
+	// added up and the different names among them (level -> counts). Empty
+	// until the first lists are loaded and counted.
+	Levels map[string]blocklist.LevelCount `json:"levels,omitempty"`
 }
 
 // TunnelStatus describes one tunnel.

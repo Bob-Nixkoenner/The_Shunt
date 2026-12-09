@@ -136,11 +136,45 @@ func TestManagerLazyAndCache(t *testing.T) {
 	if st := m2.Status(); len(st) != 1 || st[0].Entries != 1 || st[0].Error != "" {
 		t.Fatalf("status %+v", st)
 	}
+	for i := 0; ; i++ { // counted in the background
+		lv := m2.Levels()
+		if len(lv) == 1 && lv["normal"] == (LevelCount{Lists: 1, Entries: 1, Unique: 1}) {
+			break
+		}
+		if i == 200 {
+			t.Fatalf("levels %+v", lv)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 
 	// level no longer used: list dropped
 	m2.Configure(cfg, nil)
 	if cur.Load().Check("normal", "ads.example") != "" || len(m2.Status()) != 0 {
 		t.Fatal("unused list still active")
+	}
+}
+
+// Unique counts a name once, however many lists have it and whether with or
+// without subdomains.
+func TestUnique(t *testing.T) {
+	a, _ := Parse("a", strings.NewReader("||one.example^\n0.0.0.0 two.example\nthree.example\n"))
+	b, _ := Parse("b", strings.NewReader("one.example\n||two.example^\nfour.example\n"))
+	c, _ := Parse("c", strings.NewReader("||three.example^\none.example\n"))
+	var many []string
+	for i := range 5000 {
+		many = append(many, fmt.Sprintf("n%d.example", i))
+	}
+	d, _ := Parse("d", strings.NewReader(strings.Join(many, "\n")+"\none.example\n"))
+	for _, tc := range []struct {
+		ls   []*List
+		want int
+	}{
+		{nil, 0}, {[]*List{a}, 3}, {[]*List{a, b}, 4}, {[]*List{a, b, c}, 4},
+		{[]*List{c, nil, a}, 3}, {[]*List{a, b, c, d}, 5004}, {[]*List{d, d}, 5001},
+	} {
+		if got := Unique(tc.ls); got != tc.want {
+			t.Errorf("%d lists: got %d, want %d", len(tc.ls), got, tc.want)
+		}
 	}
 }
 

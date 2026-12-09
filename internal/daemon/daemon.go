@@ -2248,7 +2248,7 @@ func (d *Daemon) statusAll() api.Status {
 	}
 	if d.plan.DNS && d.filter != nil {
 		fs := &api.DNSFilterStatus{Default: d.cfg.Filter().Default, Routes: map[string]string{}, Rules: map[string]string{},
-			Lists: d.filter.Status(), Stats: d.proxy.FilterStats()}
+			Lists: d.filter.Status(), Stats: d.proxy.FilterStats(), Levels: d.filter.Levels()}
 		for _, r := range d.plan.Routes {
 			if r.Kind != config.RouteBlock {
 				fs.Routes[r.String()] = r.Filter

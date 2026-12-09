@@ -100,6 +100,7 @@ select.hide-warn { margin-left: 8px; font-size: 12px; padding: 1px 24px 1px 6px;
 button.fold { padding: 0 6px; border-color: transparent; background: transparent; color: var(--muted); font-size: 14px; line-height: 1.4; }
 button.fold::before { content: "▾"; }
 section.folded > h2 > button.fold::before { content: "▸"; }
+tr.grouprow.folded button.fold::before { content: "▸"; }
 section.folded > :not(h2) { display: none !important; }
 section.folded > h2 { margin-bottom: 0; }
 h2.foldable { cursor: pointer; user-select: none; }
@@ -550,6 +551,7 @@ body.lv-opsec #torall { border-color: var(--bad); color: var(--bad); font-weight
   <section class="half" data-fold>
     <h2>Statistics <span class="spacer"></span><button id="f-refresh" title="Download all lists in use again">Update lists now</button></h2>
     <div id="f-stats" class="muted"></div>
+    <div id="f-unique" class="muted" style="margin-top:4px"></div>
     <div data-rows="5" style="margin-top:8px"><table><tbody id="f-loaded"></tbody></table></div>
   </section>
 

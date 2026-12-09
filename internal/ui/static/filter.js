@@ -2,76 +2,73 @@
 // DNS filter tab: blocklists per level, allowlists, what got blocked.
 // Edits the same config model as the Configure page (same save bar).
 
-// HaGeZi's lists (https://github.com/hagezi/dns-blocklists, GPL-3.0, "hagezi:<file>"):
-// Light to Ultimate build on each other (the defaults still put a bigger one into
-// each higher level, so the lower levels stay small);
-// approximate size in MB (adblock format).
-const HAGEZI_GROUPS = [
-  ["HaGeZi – all-round (each contains the one before: a bigger one makes the smaller ones unnecessary)", [
-    ["hagezi:light", "Multi LIGHT: basic protection, hardly ever breaks anything", 1.6],
-    ["hagezi:multi", "Multi NORMAL: all-round protection", 3.9],
-    ["hagezi:pro", "Multi PRO: extended protection (recommended)", 4.5],
-    ["hagezi:pro.plus", "Multi PRO++: more aggressive", 4.9],
-    ["hagezi:ultimate", "Multi ULTIMATE: maximum, breaks sites", 5.4],
+// The lists offered, grouped by what they are for (the same groups as
+// dnslists/defaults.toml), the most useful first in each group; approximate
+// size in MB. HaGeZi's lists (https://github.com/hagezi/dns-blocklists,
+// GPL-3.0, "hagezi:<file>", adblock format): Light to Ultimate build on each
+// other (the defaults still put a bigger one into each higher level, so the
+// lower levels stay small). RPiList's lists
+// (https://github.com/RPiList/specials/blob/master/Blocklisten.md) go by
+// their file name. The Shunt's own lists go by URL; the 4th field is the
+// short name shown for them.
+const SHUNT_LISTS = "https://raw.githubusercontent.com/Bob-Nixkoenner/The_Shunt/main/dnslists/";
+const LIST_GROUPS = [
+  ["ads", "Ads and tracking (HaGeZi Light to Ultimate build on each other: one is enough)", [
+    ["hagezi:light", "Multi LIGHT: basic protection, hardly ever breaks anything", 2.3],
+    ["hagezi:multi", "Multi NORMAL: all-round protection", 4.2],
+    ["hagezi:pro", "Multi PRO: extended protection (recommended)", 5.4],
+    ["hagezi:pro.plus", "Multi PRO++: more aggressive", 5.7],
+    ["hagezi:ultimate", "Multi ULTIMATE: maximum, breaks sites", 6.4],
+    [SHUNT_LISTS + "shunt-extra.txt", "The Shunt's own list: Apple telemetry, Google video ad insertion", 0, "shunt-extra"],
+    ["https://hostfiles.frogeye.fr/firstparty-trackers.txt", "Frogeye: trackers hidden under a site's own subdomain (CNAME cloaking)", 0.4, "frogeye-firstparty"],
+    ["https://big.oisd.nl/", "OISD big: ads, tracking, malware – \"block, don't break\"", 4.9, "oisd-big"],
+    [SHUNT_LISTS + "shunt-strict.txt", "The Shunt's strict list: cookie consent services – sites that wait for consent may stay empty", 0, "shunt-strict"],
+    ["hagezi:popupads", "pop-up ads", 1.5],
+    ["easylist", "ads and tracking – the starter list", 4.2],
+    [SHUNT_LISTS + "superadblocktest.txt", "hosts of superadblocktest.com – breaks YouTube, Instagram, VK", 0, "superadblocktest"],
   ]],
-  ["HaGeZi – threats, scams and pop-ups", [
-    ["hagezi:tif.mini", "threat intelligence (mini): malware, phishing, C2", 4.4],
-    ["hagezi:tif.medium", "threat intelligence (medium)", 14.5],
-    ["hagezi:fake", "scams, fake shops and fake sites", 0.4],
-    ["hagezi:popupads", "pop-up ads", 1],
+  ["threats", "Malware and phishing", [
+    ["hagezi:tif.mini", "threat intelligence (mini): malware, phishing, C2", 2.8],
+    ["hagezi:tif.medium", "threat intelligence (medium)", 7.7],
+    ["hagezi:tif", "threat intelligence (full)", 18.3],
+    ["malware", "malware", 20.4],
+    ["Phishing-Angriffe", "phishing", 3.6],
   ]],
-  ["HaGeZi – Windows", [
-    ["hagezi:native.winoffice", "Windows, Office and MSN telemetry", 0],
-  ]],
-];
-
-// RPiList lists (https://github.com/RPiList/specials/blob/master/Blocklisten.md),
-// grouped like on the RPiList page; approximate size in MB.
-const RPILIST_GROUPS = [
-  ["Ads", [
-    ["easylist", "ads and tracking – the starter list", 3.8],
-    ["spam.mails", "spam senders", 4.4],
-  ]],
-  ["Malware", [
-    ["malware", "malware", 14.9],
-  ]],
-  ["Phishing and scam", [
-    ["Phishing-Angriffe", "phishing", 4.2],
+  ["scams", "Scams, fake shops, spam and domain squatting", [
+    ["hagezi:fake", "scams, fake shops and fake sites", 0.2],
+    ["notserious", "dubious shops and sites", 5.8],
+    ["Corona-Blocklist", "corona fakes", 7.6],
     ["crypto", "crypto scams and mining", 2.7],
+    ["spam.mails", "spam senders", 4.5],
     ["Fake-Science", "fake science", 0],
-    ["Corona-Blocklist", "corona fakes", 7.5],
+    ["DomainSquatting1", "domain squatting 1", 33],
+    ["DomainSquatting2", "domain squatting 2", 19.6],
   ]],
-  ["Fake shops and subscription traps", [
-    ["notserious", "dubious shops and sites", 2.2],
-    ["Streaming", "streaming sites", 0.5],
-  ]],
-  ["Domain squatting", [
-    ["DomainSquatting1", "domain squatting 1", 32.9],
-    ["DomainSquatting2", "domain squatting 2", 18.8],
-  ]],
-  ["Tracking and telemetry", [
+  ["telemetry", "Device and vendor telemetry", [
+    ["hagezi:native.winoffice", "Windows, Office and MSN telemetry", 0],
     ["Win10Telemetry", "Windows telemetry", 0],
     ["MS-Office-Telemetry", "MS Office telemetry", 0],
   ]],
-  ["Youth protection", [
+  ["adult", "Adult content, gambling and youth protection", [
     ["child-protection", "child protection", 5.9],
-    ["gambling", "gambling", 40],
-    ["DatingSites", "dating sites", 7.3],
-    ["proxies", "proxy and anonymiser services", 3.6],
-    ...[1, 2, 3, 4, 5, 6].map((i) => ["pornblock" + i, T("adult content {n}", { n: i }), i === 6 ? 7.2 : 33]),
+    ["DatingSites", "dating sites", 7.7],
+    ["gambling", "gambling", 46.7],
+    ...[1, 2, 3, 4, 5, 6].map((i) => ["pornblock" + i, T("adult content {n}", { n: i }), i === 6 ? 12 : 33]),
   ]],
-  ["Other", [
+  ["other", "Other", [
     ["SupportingRussia", "companies supporting Russia", 0],
+    ["proxies", "proxy and anonymiser services", 3.6],
     ["Overblock", "aggressive, breaks sites", 0],
+    ["Streaming", "streaming sites", 0.5],
   ]],
 ];
 // Offered lists: Windows' own telemetry lists only on Windows. (The RPiList phone and TV lists –
 // Samsung, LG – are not offered at all: nothing on a PC asks for them. A list that is in the
-// config but not offered shows up under "Other" and can be removed there.)
+// config but not offered shows up under "Own lists" and can be removed there.)
 const WIN_ONLY = new Set(["Win10Telemetry", "MS-Office-Telemetry", "hagezi:native.winoffice"]);
 function offeredGroups() {
   const win = !!status && status.platform === "windows";
-  return [...HAGEZI_GROUPS, ...RPILIST_GROUPS].map(([cat, list]) => [cat, list.filter(([n]) => win || !WIN_ONLY.has(n))]).filter(([, list]) => list.length);
+  return LIST_GROUPS.map(([key, cat, list]) => [key, cat, list.filter(([n]) => win || !WIN_ONLY.has(n))]).filter(([, , list]) => list.length);
 }
 const LEVELS = ["low", "normal", "paranoid"];
 
@@ -92,6 +89,27 @@ function usedLevels() {
   return used;
 }
 
+// Switches a list on or off at level i. A level includes the ones below it, so the list is
+// stored once, in the lowest level that has it; switching off at a level takes it out of this
+// one and the lower ones.
+function setList(name, i, on) {
+  const m = fm();
+  for (const [j, k] of LEVELS.entries()) {
+    if (on && j !== i) m[k] = m[k].filter((x) => x !== name);
+    if (!on && j <= i) m[k] = m[k].filter((x) => x !== name);
+  }
+  if (on) m[LEVELS[i]] = [...m[LEVELS[i]], name];
+}
+
+// Groups of the list table fold like the sections (fold.js); the state is kept per browser.
+// Unfolded at first: the main groups and your own lists.
+const GROUP_KEY = (key) => "shunt-fold:page-dns:lists:" + key;
+function groupOpen(key) {
+  const saved = foldGet(GROUP_KEY(key));
+  return saved === null ? ["ads", "threats", "custom"].includes(key) : saved === "0";
+}
+function setGroupOpen(key, open) { foldSet(GROUP_KEY(key), open ? "0" : "1"); }
+
 function renderFilter() {
   if (!model || !cfgView) return;
   const f = fview();
@@ -99,40 +117,58 @@ function renderFilter() {
   fill("#f-default", [["off", "off"], ...LEVELS.map((l) => [l, T(l) + (used.has(l) || l === (f.default || "normal") ? "" : T(" (unused)"))])], f.default || "normal");
 
   const offered = offeredGroups();
-  const known = new Set(offered.flatMap(([, l]) => l).map((x) => x[0]));
+  const known = new Set(offered.flatMap(([, , l]) => l).map((x) => x[0]));
   const custom = [...new Set(LEVELS.flatMap((l) => f[l] || []))].filter((n) => !known.has(n));
-  const groups = offered.map(([cat, list]) => cat === "Other" ? [cat, [...list, ...custom.map((u) => [u, "other list", null])]] : [cat, list]);
-  const rows = groups.flatMap(([cat, list]) => [cat, ...list]);
-  $("#f-lists").replaceChildren(...rows.map((row) => {
-    if (typeof row === "string") return el("tr", { class: "grouprow" }, el("th", { colspan: 6, style: "text-align:left;padding-top:14px" }, row));
-    const [name, desc, mb] = row;
-    const cells = LEVELS.map((l, i) => el("td", {}, el("input", {
-      type: "checkbox", title: T(l) + (used.has(l) ? "" : T(" – level not in use, nothing is downloaded")),
-      // a level has the lists of the levels below it
-      checked: LEVELS.slice(0, i + 1).some((k) => (f[k] || []).includes(name)) ? "" : null,
-      onchange: (e) => {
-        const m = fm();
-        // a level includes the ones below it, so the list is stored once, in the lowest level
-        // that has it; unticking a level takes it out of this one and the lower ones
-        for (const [j, k] of LEVELS.entries()) {
-          if (e.target.checked && j !== i) m[k] = m[k].filter((x) => x !== name);
-          if (!e.target.checked && j <= i) m[k] = m[k].filter((x) => x !== name);
-        }
-        if (e.target.checked) m[LEVELS[i]] = [...m[LEVELS[i]], name];
-        markDirty();
-        renderFilter();
-      },
-    })));
-    return el("tr", {},
-      el("td", { class: name.startsWith("https://") ? "mono" : "" }, el("b", {}, name)),
-      el("td", { class: "muted" }, T(desc) + (mb ? " · " + mb + " MB" : ""), mb >= 30 ? el("span", { style: "color:var(--warn)" }, " – big") : ""),
-      ...cells,
-      el("td", {}, mb === null ? el("button", { class: "iconbtn", title: "remove", onclick: () => {
-        const m = fm();
-        for (const l of LEVELS) m[l] = m[l].filter((x) => x !== name);
-        markDirty();
-        renderFilter();
-      } }, "✕") : ""));
+  const groups = custom.length ? [...offered, ["custom", "Own lists", custom.map((u) => [u, "other list", null])]] : offered;
+  // at level i a list is on when it is in that level or one below it
+  const isOn = (name, i) => LEVELS.slice(0, i + 1).some((k) => (f[k] || []).includes(name));
+  $("#f-lists").replaceChildren(...groups.flatMap(([key, cat, list]) => {
+    const open = groupOpen(key);
+    const head = el("tr", { class: "grouprow" + (open ? "" : " folded"), onclick: (e) => {
+      if (e.target.closest("input")) return;
+      setGroupOpen(key, !open);
+      renderFilter();
+    } },
+      el("th", { colspan: 2, style: "text-align:left;padding-top:14px;cursor:pointer;user-select:none" },
+        el("button", { type: "button", class: "fold", title: open ? "Fold" : "Unfold", "aria-expanded": String(open) }),
+        T(cat), " ", el("span", { class: "muted", style: "text-transform:none;letter-spacing:0;font-weight:400" }, Tn(list.length, "{n} list", "{n} lists"))),
+      // one box per level for the whole group: on when all lists are, a dash when some are
+      ...LEVELS.map((l, i) => {
+        const n = list.filter(([name]) => isOn(name, i)).length;
+        const box = el("input", {
+          type: "checkbox", title: T("all lists of this group – {level}", { level: T(l) }),
+          checked: n === list.length ? "" : null,
+          onchange: (e) => {
+            const on = e.target.checked;
+            // switching on leaves the lists that are on already alone (they may sit in a lower level)
+            for (const [name] of list) if (isOn(name, i) !== on) setList(name, i, on);
+            markDirty();
+            renderFilter();
+          },
+        });
+        box.indeterminate = n > 0 && n < list.length;
+        return el("td", { style: "padding-top:14px" }, box);
+      }),
+      el("td", {}));
+    if (!open) return [head];
+    return [head, ...list.map(([name, desc, mb, label]) => {
+      const cells = LEVELS.map((l, i) => el("td", {}, el("input", {
+        type: "checkbox", title: T(l) + (used.has(l) ? "" : T(" – level not in use, nothing is downloaded")),
+        // a level has the lists of the levels below it
+        checked: isOn(name, i) ? "" : null,
+        onchange: (e) => { setList(name, i, e.target.checked); markDirty(); renderFilter(); },
+      })));
+      return el("tr", {},
+        el("td", { class: name.startsWith("https://") && !label ? "mono" : "", title: label ? name : null }, el("b", {}, label || name)),
+        el("td", { class: "muted" }, T(desc) + (mb ? " · " + mb + " MB" : ""), mb >= 30 ? el("span", { style: "color:var(--warn)" }, " – big") : ""),
+        ...cells,
+        el("td", {}, mb === null ? el("button", { class: "iconbtn", title: "remove", onclick: () => {
+          const m = fm();
+          for (const l of LEVELS) m[l] = m[l].filter((x) => x !== name);
+          markDirty();
+          renderFilter();
+        } }, "✕") : ""));
+    })];
   }));
   if (document.activeElement !== $("#f-allow")) $("#f-allow").value = (f.allow || []).join("\n");
   if (document.activeElement !== $("#f-alists")) $("#f-alists").value = (f.allow_lists || []).join("\n");
@@ -155,6 +191,7 @@ function renderFilterStatus() {
   if (!fs) {
     $("#f-now").replaceChildren(el("span", { class: "muted" }, status ? "DNS routing is off – the filter needs it." : "Daemon not reachable."));
     $("#f-stats").textContent = "";
+    $("#f-unique").replaceChildren();
     $("#f-loaded").replaceChildren();
     $("#f-recent").replaceChildren();
     return;
@@ -167,6 +204,12 @@ function renderFilterStatus() {
   const st = fs.stats || {};
   const by = Object.entries(st.by_level || {}).map(([l, n]) => l + " " + n).join(" · ");
   $("#f-stats").textContent = T("{n} queries blocked since the service started", { n: st.blocked || 0 }) + (by ? " (" + by + ")" : "");
+  // how many different names each level in use blocks (lists overlap: a
+  // name in several lists counts once)
+  const counts = fs.levels || {};
+  $("#f-unique").replaceChildren(...["low", "normal", "paranoid"].filter((l) => counts[l] && counts[l].unique).map((l) =>
+    el("div", { title: T("{k} lists loaded. A name that is in several lists counts once.", { k: counts[l].lists }) },
+      T("{u} different names in “{level}”, from {n} entries", { u: counts[l].unique.toLocaleString(), level: l, n: counts[l].entries.toLocaleString() }))));
   const lists = fs.lists || [];
   $("#f-loaded").replaceChildren(...(lists.length ? lists.map((l) => el("tr", {},
     el("td", {}, el("b", {}, l.name.replace(/^https:\/\//, "")), el("div", { class: "muted" }, (l.levels || []).join(", "))),

@@ -185,6 +185,14 @@ func (m *Manager) FilterStatus() (def string, lists []blocklist.Status, ok bool)
 	return c.Filter().Default, m.Filter.Status(), true
 }
 
+// FilterLevels: the counts per level of the loaded lists (nil = none yet).
+func (m *Manager) FilterLevels() map[string]blocklist.LevelCount {
+	if m.Filter == nil {
+		return nil
+	}
+	return m.Filter.Levels()
+}
+
 func (m *Manager) changed(c *config.Config) {
 	m.refreshEndpoints(c)
 	m.applyFilter(c)
