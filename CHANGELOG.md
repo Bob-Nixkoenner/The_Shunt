@@ -7,6 +7,8 @@
 - **Ports: "from the internet" only with a public address.** With incoming protection "open" every 0.0.0.0 port counted as reachable from the internet, also behind NAT (35 instead of 0 on a home desktop), and an IPv4 socket counted as public as soon as there was a global IPv6. Now only a public address of the socket's own family counts (a dual-stack `::` socket takes IPv4 too); an unblocked port behind NAT is marked "port forwarding": reachable only if the router forwards it.
 - **Ports: programs started by a Flatpak app show their own name.** Steam launched from a Flatpak launcher (flatpak-spawn --host) runs in the cgroup of `flatpak-session-helper` and its ports were listed under that name; now the program's name is shown (steam), the helper processes are left out.
 - DNS page, "Recently blocked": the list is shown by a short name (`owner:file`, full URL as tooltip), the details sit under the name and the Allow button stays inside the card.
+- **Leak test: IPv6.** Every route is also probed for its public IPv6 (api6.ipify.org, a name with only an AAAA record): a tunnel that shows the direct route's IPv6 is a LEAK, the block route must not get out over IPv6 either. Shown as "public IPv6" in the window, the app and `shunt leaktest`. Android/Windows now resolve names with only an AAAA record in the probe.
+- **Leak test: whose DNS resolver.** A tunnel whose resolver sits in the network of the direct connection (next to its public IP or its non-public-DNS resolver: your internet provider) gets a WARN; a passing route says whether the tunnel provider's own resolver answered, or Google / Cloudflare.
 
 ## v0.8.1-rc1
 

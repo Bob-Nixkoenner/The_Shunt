@@ -359,7 +359,7 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
             }) {
                 if (leakRunning && torBooting(status)) Hint("Waiting for Tor to start (up to 90 seconds)…")
                 leak?.let { rs -> for (i in 0 until rs.length()) LeakRow(rs.getJSONObject(i)) }
-                    ?: Hint("Asks api.ipify.org (public IP) and Google DNS (which resolver) through every route.")
+                    ?: Hint("Asks api.ipify.org and api6.ipify.org (public IPv4 and IPv6) and Google DNS (which resolver) through every route.")
             }
         }
 
@@ -525,6 +525,7 @@ private fun LeakRow(r: JSONObject) {
         }
         if (v == "starting") KV("Tor", T("Tor is starting: {n} %", "n" to r.optInt("progress")))
         res?.optString("ip")?.takeIf { it.isNotEmpty() }?.let { KV("public IP", it, mono = true) }
+        res?.optString("ip6")?.takeIf { it.isNotEmpty() }?.let { KV("public IPv6", it, mono = true) }
         res?.optString("resolver")?.takeIf { it.isNotEmpty() }?.let { KV("DNS resolver", it, mono = true) }
         r.optString("note").takeIf { it.isNotEmpty() }?.let { Text(leakNote(it), color = c.muted, fontSize = 12.sp) }
         r.optString("detail").takeIf { it.isNotEmpty() }?.let { KV("reason", it, valueColor = c.bad) }

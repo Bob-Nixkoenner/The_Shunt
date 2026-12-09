@@ -150,7 +150,7 @@ func (e *Engine) Pass(minutes int) int64 {
 }
 
 // LeakTest checks every route (public IP, DNS resolver; contacts
-// api.ipify.org and Google DNS through each route) and returns JSON.
+// api.ipify.org, api6.ipify.org and Google DNS through each route) and returns JSON.
 // Blocks for up to ~10 s, a Tor that is still starting up to ~2 minutes:
 // call it off the main thread.
 func (e *Engine) LeakTest() string {

@@ -625,6 +625,7 @@ async function runLeak(auto) {
       el("div", { class: "leakhead" }, routeTag(r.route), el("span", { class: "pill verdict " + r.verdict }, r.verdict.toUpperCase())),
       r.verdict === "blocked" && !r.result.ip ? el("div", { class: "muted" }, leakNote(r.note) || T("nothing gets out")) : el("div", { class: "leakkv" },
         el("span", {}, "public IP"), el("span", { class: "mono" }, r.result.ip || "–"),
+        ...(r.result.ip6 ? [el("span", {}, "public IPv6"), el("span", { class: "mono" }, r.result.ip6)] : []),
         el("span", {}, "DNS seen as"), el("span", { class: "mono" }, r.result.resolver || (r.result.tor ? T("inside Tor") : "–"))),
       r.note && !(r.verdict === "blocked" && !r.result.ip) ? el("div", { class: "muted leaknote" }, leakNote(r.note)) : ""))));
     showLeakPill(res);
