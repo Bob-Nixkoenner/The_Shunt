@@ -26,6 +26,13 @@ func (s *State) SetPanic(on bool) {
 	s.mu.Unlock()
 }
 
+// Panicking reports whether panic mode is on.
+func (s *State) Panicking() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.panic
+}
+
 // Pass lets everything through for d (clamped to 1 minute .. MaxPass);
 // d <= 0 ends a pass. Returns the end time (zero when ended).
 func (s *State) Pass(d time.Duration, now time.Time) time.Time {

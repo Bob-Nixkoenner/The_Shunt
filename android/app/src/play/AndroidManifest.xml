@@ -3,4 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- Google Play updates the app itself; self-installing APKs is not allowed there -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <application>
+        <!-- no device admin in the Play version; the app hides the switch then (LockScreen.available) -->
+        <receiver android:name=".LockAdmin" tools:node="remove" />
+    </application>
 </manifest>

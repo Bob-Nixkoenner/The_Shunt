@@ -169,7 +169,7 @@ func (e *Engine) inboundTCP(name string, l net.Listener, port uint16, from map[n
 			return
 		}
 		src, ok := srcAddr(c.RemoteAddr())
-		if !ok || (from != nil && !from[src]) {
+		if !ok || (from != nil && !from[src]) || e.ov.Panicking() {
 			c.Close()
 			continue
 		}
@@ -189,6 +189,7 @@ func (e *Engine) inboundTCP(name string, l net.Listener, port uint16, from map[n
 				c.Close()
 				return
 			}
+			defer e.track(&flow{proto: 6}, c, out)() // so panic cuts it
 			relayTCP(c, out)
 		}()
 	}
@@ -234,7 +235,7 @@ func (e *Engine) inboundUDP(name string, c net.PacketConn, port uint16, from map
 			return
 		}
 		src, ok := srcAddr(raddr)
-		if !ok || (from != nil && !from[src]) {
+		if !ok || (from != nil && !from[src]) || e.ov.Panicking() {
 			continue
 		}
 		key := raddr.String()
@@ -260,7 +261,9 @@ func (e *Engine) inboundUDP(name string, c net.PacketConn, port uint16, from map
 						x.last = time.Now()
 					}
 					mu.Unlock()
-					c.WriteTo(b[:m], back)
+					if !e.ov.Panicking() {
+						c.WriteTo(b[:m], back)
+					}
 				}
 			}(out, raddr)
 		}

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/miekg/dns"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 var ownDNS = netip.AddrPortFrom(netip.MustParseAddr(DNSAddr), 53)

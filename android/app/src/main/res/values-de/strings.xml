@@ -5,4 +5,7 @@
     <string name="app_name">The Shunt</string>
     <string name="panic_tile">Shunt Panik</string>
     <string name="vpn_tile">Shunt VPN</string>
+    <string name="widget_panic">PANIK</string>
+    <string name="widget_panic_desc">Sperrt mit einem Tippen allen Netzverkehr. Nur PIN, Muster oder Passwort des Handys hebt das auf.</string>
+    <string name="lock_admin_desc">Sperrt bei PANIK den Bildschirm. Keine weiteren Rechte.</string>
 </resources>

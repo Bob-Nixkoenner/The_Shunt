@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/miekg/dns"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // dnsLab is an engine whose direct route ends at a local DNS server (answers

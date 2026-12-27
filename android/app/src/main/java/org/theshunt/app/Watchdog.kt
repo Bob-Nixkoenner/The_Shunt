@@ -35,7 +35,7 @@ object Watchdog {
 
     fun setWanted(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_WANTED, on).apply()
-        if (on) push(ctx) else jobs(ctx).cancel(JOB_ID)
+        if (on || Panic.on.value) push(ctx) else jobs(ctx).cancel(JOB_ID) // panic keeps the job: the VPN must come back
     }
 
     /** (Re)schedules the job [DELAY_MS] from now; replaces the pending one. */
@@ -49,13 +49,13 @@ object Watchdog {
     }
 
     /**
-     * Starts the VPN if it should run but does not: wanted, permission still
+     * Starts the VPN if it should run but does not: wanted (or panic is on), permission still
      * granted and no engine in this process. A start that failed and blocks
      * ([VpnState.blocked]) is not tried again by itself: the user fixes the cause
      * first. Returns whether it started it.
      */
     fun restartIfNeeded(ctx: Context, why: String): Boolean {
-        if (VpnState.engine != null || VpnState.blocked.value || VpnState.startRequested || !wanted(ctx)) return false
+        if (VpnState.engine != null || VpnState.blocked.value || VpnState.startRequested || !(wanted(ctx) || Panic.on.value)) return false
         if (VpnService.prepare(ctx) != null) { // permission gone (other VPN app took over)
             setWanted(ctx, false)
             return false
