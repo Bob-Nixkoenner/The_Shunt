@@ -145,22 +145,22 @@ Reiter Ports (ab Profi, oder sobald etwas eingestellt ist). Code: `HomeNet.kt`, 
 - **Apps weg:** Sind alle genannten Apps deinstalliert, fällt die Regel weg (ohne Apps gälte sie sonst für alle). Wird der Tunnel gelöscht oder ist er gesperrt, blockiert die Regel.
 - **Gleicher Bereich woanders:** Auch im Netz von Freunden mit 192.168.178.x gehen diese Adressen durch den Tunnel.
 
-**Tunnelpause** („Zu Hause nicht nötig“): In den genannten WLANs geht alles direkt, was durch diesen einen Tunnel ginge (App-Wege, Standard, Zielregeln). Der Tunnel darf dann einschlafen. Trägt er andere Tunnel (`via`) oder hat er eingehende Ports, läuft er weiter.
+**Tunnelpause** („Zu Hause nicht nötig“): Wo der eigene WireGuard-Server des Tunnels unter seiner Heimadresse über das WLAN antwortet, geht alles direkt, was durch diesen einen Tunnel ginge (App-Wege, Standard, Zielregeln). Der Tunnel darf dann einschlafen. Trägt er andere Tunnel (`via`) oder hat er eingehende Ports, läuft er weiter.
 
 | Feld in `pause` (Kern) | Bedeutung |
 |---|---|
-| `tunnel` | Name; kein Tor-Tunnel |
-| `wifi` | Liste aus `ssid` und optional `bssid`, beides nur als Kennung (Hash) |
-| `check` | `handshake` oder `name`; anderes wird abgelehnt |
-| `endpoint` | nur bei `handshake`: private Adresse und Port des WireGuard-Servers im Heimnetz |
+| `tunnel` | Name; nur WireGuard. OpenVPN und Tor können nicht pausieren |
+| `endpoint` | private Adresse (RFC 1918, fd…) und Port des Servers im Heimnetz, Pflicht |
 | `dns` | DNS-Server während der Pause; leer = der des direkten Wegs |
 
-- **`handshake`:** Neben dem Namen muss der Server des Tunnels auf einem WireGuard-Handshake antworten, über einen an dieses WLAN gebundenen Socket. Wiederholt wird jede Minute. Der Handshake wird nicht abgeschlossen, die laufende Sitzung bleibt.
-- **Grenze:** Ein falsches WLAN kann die Pakete an den echten Server zu Hause weiterreichen. Dagegen hilft nur die Zeitgrenze von 30 ms (bester von 5 Versuchen). Das ist kein Beweis für den Ort.
-- **`name`:** nur nach ausdrücklicher Wahl mit Warnung, bei OpenVPN die einzige Möglichkeit. Die Sicherheitsprüfung nennt solche Tunnel.
-- **Ohne Namen keine Pause:** Android nennt den WLAN-Namen nur, solange die App offen ist (`ACCESS_BACKGROUND_LOCATION` fordern wir bewusst nicht an). Einmal gelesen, gilt er bis zum Ende dieser WLAN-Verbindung. Kommst du mit geschlossener App nach Hause, bleibt der Tunnel an, bis du die App öffnest. Einen Wechsel des Zugangspunkts bei geschlossener App sieht die App nicht.
+- **Was zählt:** nur die Antwort des Servers auf einen WireGuard-Handshake, über einen an dieses WLAN gebundenen Socket. Der WLAN-Name wird nicht gelesen, eine Standort-Berechtigung ist nicht nötig, und es geht mit geschlossener App. Der Handshake wird nicht abgeschlossen, die laufende Sitzung bleibt.
+- **Wann gefragt wird:** nur im WLAN und nur, wenn die Heimadresse in einem seiner eigenen Netze liegt (Routen ohne die Standardroute). Steht der Server in einem anderen Netz hinter dem Router (VLAN), pausiert der Tunnel deshalb nicht. Nach einem Netzwechsel sofort, nach 5 s und nach weiteren 20 s (ein WLAN, das gerade erst hochkommt, verliert die ersten Pakete), dann erst wieder beim nächsten Wechsel oder bei „Jetzt testen“. Jede Runde sind höchstens 5 Pakete.
+- **Während der Pause** wird jede Minute neu gefragt; bleibt die Antwort aus, endet die Pause. So fällt auch ein Wechsel des Zugangspunkts auf, den Android bei geschlossener App nicht meldet. Die Minute zählt nur, solange das Handy wach ist.
+- **Anderes Netz:** Neue Verbindung, andere IPv4-Adresse, anderes Gateway oder andere eigene Netze: Die Pause endet sofort und braucht einen neuen Beweis. Wechselnde IPv6-Adressen im selben Netz zählen nicht.
+- **Panik** beendet jede Pause und jede Prüfung sofort. Nach dem Aufheben braucht es einen neuen Beweis, bis dahin gilt der Tunnel.
+- **Grenze:** Ein feindliches WLAN mit demselben Adressbereich, das die Frage an den echten Server zu Hause weiterreicht, würde für das Zuhause gehalten, wenn die Antwort in 30 ms da ist (beste von 5). Den WLAN-Namen muss es nicht kennen. Das ist also kein Beweis für den Ort. Außerdem sieht jedes WLAN mit passendem Adressbereich kurz, dass das Handy nach einem WireGuard-Server fragt.
 - **Verlassen:** Meldet Android, dass das Netz weg ist, endet die Pause sofort, nicht erst nach der Beruhigungszeit von 1 s; direkte Verbindungen werden gekappt. Bis zur Meldung hält die Bindung an das WLAN: Die Sockets können nicht ins Mobilfunknetz ausweichen. Bis das neue Netz feststeht, sind `link:`-Wege gesperrt.
-- **Noch zu messen (Gerät):** ob die FRITZ!Box auf ihrer LAN-Adresse WireGuard-Handshakes beantwortet; Antwortzeit im WLAN mit Stromsparen (reichen 30 ms?); `bindSocket` der VPN-App mit und ohne Sperre; WLAN → Mobilfunk mit offener Verbindung; Mesh-Wechsel.
+- **Noch zu messen (Gerät):** ob die FRITZ!Box auf ihrer LAN-Adresse WireGuard-Handshakes beantwortet; Antwortzeit im WLAN mit Stromsparen (reichen 30 ms?); Heimkommen mit geschlossener App und dunklem Bildschirm (Doze); `bindSocket` der VPN-App mit und ohne Sperre; WLAN → Mobilfunk mit offener Verbindung; Mesh-Wechsel.
 
 ## Offen / nächste Schritte
 

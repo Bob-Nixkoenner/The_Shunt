@@ -1,31 +1,27 @@
 package org.theshunt.app
 
-import android.Manifest
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.theshunt.mobile.Mobile
-import java.net.Inet4Address
 
 /** One field of a tunnel's WireGuard file as a list ("allowed", "dns", "endpoints"); null = not a readable WireGuard file. */
 private fun wgList(t: Tunnel?, key: String): List<String>? {
@@ -144,11 +140,10 @@ private fun AppsDialog(chosen: List<String>, onDone: (List<String>) -> Unit) {
     )
 }
 
-/** What the phone's Wi-Fi looks like right now, for the suggestions in the dialog. */
+/** The addresses of the phone's Wi-Fi right now, for the DNS suggestion in the dialog. */
 private class HereNet(ctx: Context) {
     private val cm = ctx.getSystemService(ConnectivityManager::class.java)
     private val props = cm.activeNetwork?.takeIf { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }?.let { cm.getLinkProperties(it) }
-    val router: String? = props?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress
 
     /** Whether an address is in this Wi-Fi's own network (reachable without the tunnel). */
     fun near(a: String): Boolean {
@@ -157,39 +152,23 @@ private class HereNet(ctx: Context) {
     }
 }
 
-/** Ports tab: tunnels that are not needed in some Wi-Fi networks (the tunnel into the home network, at home). */
+/** Ports tab: tunnels that are not needed at home (the tunnel into the home network). */
 @Composable
 fun PauseSection(settings: Settings, update: (Settings) -> Unit, status: JSONObject?) {
     val c = LocalShunt.current
-    val ctx = LocalContext.current
-    val tunnels = settings.tunnels.filter { !it.isTor }
-    if (tunnels.isEmpty()) return
-    var granted by remember { mutableStateOf(Defense.canReadSsid(ctx)) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
-    var tick by remember { mutableIntStateOf(0) }
-    val started = rememberStarted()
-    LaunchedEffect(started) { while (started) { delay(3000); tick++ } }
-    val ssid = remember(granted, VpnState.link, tick) { if (granted) Defense.currentSsid(ctx) else "" }
-    val ap = remember(granted, ssid, tick) { if (granted) Defense.currentAp(ctx) else "" }
-    val here = if (ssid.isNotEmpty()) Defense.wifiId(ssid) else ""
-    val locOn = remember(tick) { Defense.locationOn(ctx) }
+    val tunnels = settings.tunnels.filter { !it.isTor && !it.isOpenVPN && !it.locked }
+    val ovpn = settings.tunnels.filter { it.isOpenVPN }
+    if (tunnels.isEmpty() && ovpn.isEmpty()) return
     var edit by remember { mutableStateOf<Tunnel?>(null) }
 
-    fun put(name: String, p: TunnelPause?) = update(settings.copy(pauses = settings.pauses.filter { it.tunnel != name } + listOfNotNull(p?.takeIf { it.wifis.isNotEmpty() })))
+    fun put(name: String, p: TunnelPause?) = update(settings.copy(pauses = settings.pauses.filter { it.tunnel != name } + listOfNotNull(p)))
 
     Section("Not needed at home") {
         Hint("In your home Wi-Fi the tunnel into your home network is not needed. It pauses there: its traffic goes direct. As soon as you leave this Wi-Fi it is in use again. All other tunnels stay on.")
-        if (!granted) {
-            Hint("To tell Wi-Fi networks apart Android needs the location permission (only to read the Wi-Fi name; The Shunt uses no location).")
-            ShuntButton("Allow reading the Wi-Fi name", { ask.launch(Manifest.permission.ACCESS_FINE_LOCATION) })
-        } else if (here.isEmpty()) Hint(if (!locOn) "The phone's location is switched off: Android then hides the Wi-Fi name." else "Not on a Wi-Fi right now. Connect to your home Wi-Fi to set this up.")
         for (t in tunnels) {
             val p = settings.pauses.find { it.tunnel == t.name }
             if (p == null) {
-                HeadRow(
-                    start = { RouteTag("tunnel:${t.name}") },
-                    end = { ShuntLink("Not needed in this Wi-Fi", { edit = t }, enabled = here.isNotEmpty()) },
-                )
+                HeadRow(start = { RouteTag("tunnel:${t.name}") }, end = { ShuntLink("Not needed at home", { edit = t }) })
                 continue
             }
             val st = status?.optJSONArray("tunnels")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.find { it.optString("name") == t.name } }?.optJSONObject("pause")
@@ -204,36 +183,51 @@ fun PauseSection(settings: Settings, update: (Settings) -> Unit, status: JSONObj
                         }
                     },
                 )
+                KV("at home", p.endpoint, mono = true)
                 if (settings.torAll) Hint("Everything goes through Tor right now: nothing pauses.")
-                else if (state.isNotEmpty()) Text(HomeNet.stateText(state, st?.optLong("ms") ?: 0, p.endpoint), color = if (state == "paused") c.ok else c.text, fontSize = 13.sp)
-                if (p.check == TunnelPause.NAME) Text(T("Pauses by the name of the Wi-Fi alone. Anybody can give a Wi-Fi this name."), color = c.warn, fontSize = 12.5.sp)
-                for (w in p.wifis) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(T("Wi-Fi") + " " + w.id.take(4) + (if (w.id == here) " · " + T("this one") else "") + (if (w.aps.isEmpty()) "" else " · " + Tn(w.aps.size, "{n} access point", "{n} access points")), Modifier.weight(1f), color = c.text, fontSize = 13.sp)
-                    if (p.wifis.size > 1) ShuntLink("Remove", { put(t.name, p.copy(wifis = p.wifis - w)) })
+                else {
+                    if (state.isNotEmpty()) Text(HomeNet.stateText(state, st?.optLong("ms") ?: 0, p.endpoint), color = if (state == "paused") c.ok else c.text, fontSize = 13.sp)
+                    HomeTest(t, p.endpoint)
                 }
-                val known = p.wifis.find { it.id == here }
-                if (here.isNotEmpty() && known == null) ShuntLink("Also in this Wi-Fi", { put(t.name, p.copy(wifis = p.wifis + PauseWifi(here, if (p.check == TunnelPause.NAME && p.wifis.any { it.aps.isNotEmpty() } && ap.isNotEmpty()) listOf(ap) else emptyList()))) })
-                if (known != null && known.aps.isNotEmpty() && ap.isNotEmpty() && ap !in known.aps)
-                    ShuntLink("Add this access point", { put(t.name, p.copy(wifis = p.wifis.map { if (it == known) it.copy(aps = it.aps + ap) else it })) })
             }
         }
+        if (ovpn.isNotEmpty()) Hint(T("OpenVPN tunnels cannot pause ({tunnels}): only a WireGuard server can prove without a login that it is yours.", "tunnels" to ovpn.joinToString(", ") { it.name }))
     }
     edit?.let { t ->
-        PauseDialog(t, settings.pauses.find { it.tunnel == t.name }, here, ap, onDone = { p -> edit = null; if (p != null) put(t.name, p) })
+        PauseDialog(t, settings.pauses.find { it.tunnel == t.name }, onDone = { p -> edit = null; if (p != null) put(t.name, p) })
     }
 }
 
+/** "Test now": asks the tunnel's server at [endpoint] over the Wi-Fi of now. */
 @Composable
-private fun PauseDialog(t: Tunnel, old: TunnelPause?, here: String, ap: String, onDone: (TunnelPause?) -> Unit) {
+private fun HomeTest(t: Tunnel, endpoint: String?) {
+    val c = LocalShunt.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var result by remember(endpoint) { mutableStateOf<Pair<String, Long>?>(null) } // another address: the old answer is void
+    ShuntButton(if (busy) "Testing…" else "Test now", {
+        busy = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching { VpnState.engine?.checkHome(t.name, t.conf, endpoint.orEmpty())?.let { JSONObject(it) }?.let { it.optString("state") to it.optLong("ms") } ?: ("off" to 0L) }.getOrDefault("" to 0L)
+            }
+            busy = false
+            result = r
+        }
+    }, enabled = !busy && endpoint != null)
+    result?.let { (state, ms) -> Text(HomeNet.testText(state, ms, endpoint.orEmpty()), color = if (state == "paused") c.ok else c.text, fontSize = 13.sp) }
+}
+
+@Composable
+private fun PauseDialog(t: Tunnel, old: TunnelPause?, onDone: (TunnelPause?) -> Unit) {
     val c = LocalShunt.current
     val ctx = LocalContext.current
     val net = remember { HereNet(ctx) }
-    val port = remember(t.conf) { wgList(t, "endpoints")?.firstOrNull()?.substringAfterLast(':')?.toIntOrNull() ?: 51820 }
-    var name by remember { mutableStateOf(old?.check == TunnelPause.NAME) }
-    var address by remember { mutableStateOf(old?.endpoint?.ifEmpty { null } ?: net.router?.let { "$it:$port" }.orEmpty()) }
+    val endpoints = remember(t.conf) { wgList(t, "endpoints") }
+    val port = endpoints?.firstOrNull()?.substringAfterLast(':')?.toIntOrNull() ?: 51820
+    var address by remember { mutableStateOf(old?.endpoint ?: HomeNet.suggestion(endpoints)) }
     // the DNS server of the tunnel's file, if this Wi-Fi reaches it without the tunnel (a Pi-hole at home)
     var dns by remember { mutableStateOf(old?.dns ?: wgList(t, "dns")?.firstOrNull { net.near(it) }.orEmpty()) }
-    var onlyAp by remember { mutableStateOf(old?.wifis?.any { it.aps.isNotEmpty() } ?: true) }
     val ep = HomeNet.endpoint(address, port)
     val dnsOk = dns.isBlank() || HomeNet.address(dns.trim()) != null
     AlertDialog(
@@ -241,45 +235,17 @@ private fun PauseDialog(t: Tunnel, old: TunnelPause?, here: String, ap: String, 
         title = { Text(T("{tunnel} at home", "tunnel" to "tunnel:${t.name}")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Gap.rows)) {
-                Text(T("How does The Shunt know that this is your home?"), color = c.text, fontWeight = FontWeight.SemiBold)
-                if (t.isOpenVPN) Hint("OpenVPN tunnels only have the check by name.")
-                else Choice(T("The tunnel's server answers here (recommended)"), T("Besides the name, the tunnel's own server has to answer in this Wi-Fi. A copied Wi-Fi name is not enough for that."), !name) { name = false }
-                Choice(T("The Wi-Fi name is enough (weak)"), T("Anybody can set up a Wi-Fi with this name. Your phone may join it by itself, and the traffic for this tunnel then goes out there without the tunnel."), name) { name = true }
-                if (!name && !t.isOpenVPN) {
-                    OutlinedTextField(address, { address = it }, label = { Text(T("Address of the server at home")) }, singleLine = true, isError = ep == null)
-                    Hint("Its address in your home network, not the one inside the tunnel. Often it is the router.")
-                    if (ep == null) Text(T("Use a home address like 192.168.178.1, with the port if it is not {port}.", "port" to port), color = c.bad, fontSize = 12.5.sp)
-                }
-                if (name && ap.isNotEmpty() && (old == null || old.wifis.any { it.id == here })) CheckRow(onlyAp, { onlyAp = it }) {
-                    Column(Modifier.weight(1f)) {
-                        Text(T("Only this access point"), color = c.text)
-                        Hint("Makes a fake a little harder. With several access points (mesh, repeater) add each one later.")
-                    }
-                }
+                Hint("You are at home where this tunnel's own server answers over the Wi-Fi. The name of the Wi-Fi does not matter, and no location permission is needed.")
+                OutlinedTextField(address, { address = it }, label = { Text(T("Address of the server at home")) }, singleLine = true, isError = address.isNotBlank() && ep == null)
+                Hint(T("Its address in your home network, not the one inside the tunnel, for example 192.168.178.1. Often it is the router. Without a port: {port}.", "port" to port))
+                if (address.isNotBlank() && ep == null) Text(T("Use a home address like 192.168.178.1, with the port if it is not {port}.", "port" to port), color = c.bad, fontSize = 12.5.sp)
+                HomeTest(t, ep)
                 OutlinedTextField(dns, { dns = it }, label = { Text(T("DNS server at home (optional)")) }, singleLine = true, isError = !dnsOk)
                 Hint("Asked while the tunnel pauses, for example your Pi-hole. Empty: the DNS server of the direct route.")
+                Hint(T("The Shunt briefly asks for the server in every Wi-Fi with a fitting address range. A hostile Wi-Fi that passes the question on to your real server within {limit} ms would be taken for your home; it does not need to know the name of your Wi-Fi for that.", "limit" to HomeNet.LIMIT_MS))
             }
         },
-        confirmButton = {
-            TextButton({
-                onDone(TunnelPause(t.name, HomeNet.wifisAfter(old?.wifis, here, if (onlyAp) ap else "", name), if (name) TunnelPause.NAME else TunnelPause.HANDSHAKE, if (name) "" else ep!!, dns.trim()))
-            }, enabled = (old != null || here.isNotEmpty()) && dnsOk && (if (name) true else !t.isOpenVPN && ep != null)) { Text(T("Save")) }
-        },
+        confirmButton = { TextButton({ onDone(TunnelPause(t.name, ep!!, dns.trim())) }, enabled = dnsOk && ep != null) { Text(T("Save")) } },
         dismissButton = { TextButton({ onDone(null) }) { Text(T("Cancel")) } },
     )
-}
-
-@Composable
-private fun Choice(title: String, desc: String, selected: Boolean, onPick: () -> Unit) {
-    val c = LocalShunt.current
-    Row(
-        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onPick).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap.beside),
-    ) {
-        RadioButton(selected, null)
-        Column(Modifier.weight(1f)) {
-            Text(title, color = c.text, fontWeight = FontWeight.SemiBold)
-            Text(desc, color = c.muted, fontSize = 12.5.sp)
-        }
-    }
 }

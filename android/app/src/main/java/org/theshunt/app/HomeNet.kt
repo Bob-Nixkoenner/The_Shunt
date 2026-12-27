@@ -29,28 +29,33 @@ data class DestRule(
     }
 }
 
-/** A Wi-Fi by its id (Defense.wifiId) and, if not empty, only these access points of it (Defense.apId). */
-data class PauseWifi(val id: String, val aps: List<String> = emptyList())
-
 /**
- * [tunnel] is not needed in these Wi-Fi networks: there its traffic goes direct. [check]:
- * [HANDSHAKE] = the tunnel's own server has to answer at [endpoint] in this Wi-Fi, [NAME] = the
- * name alone. [dns]: the DNS server meanwhile, "" = the direct route's.
+ * [tunnel] is not needed at home: where its own WireGuard server answers at [endpoint] over the
+ * Wi-Fi, its traffic goes direct. [dns]: the DNS server meanwhile, "" = the direct route's.
  */
-data class TunnelPause(val tunnel: String, val wifis: List<PauseWifi>, val check: String = HANDSHAKE, val endpoint: String = "", val dns: String = "") {
-    fun toJson(): JSONObject = JSONObject().put("tunnel", tunnel).put("check", check).put("endpoint", endpoint).put("dns", dns)
-        .put("wifi", JSONArray(wifis.map { JSONObject().put("ssid", it.id).put("bssid", JSONArray(it.aps)) }))
+data class TunnelPause(val tunnel: String, val endpoint: String, val dns: String = "") {
+    fun toJson(): JSONObject = JSONObject().put("tunnel", tunnel).put("endpoint", endpoint).put("dns", dns)
 
-    val valid get() = tunnel.isNotEmpty() && wifis.isNotEmpty() && wifis.all { w -> Defense.isWifiId(w.id) && w.aps.all { Defense.isWifiId(it) } } &&
-        (dns.isEmpty() || HomeNet.address(dns) != null) && (check == NAME || (check == HANDSHAKE && HomeNet.endpoint(endpoint, 0) == endpoint))
+    val valid get() = tunnel.isNotEmpty() && (dns.isEmpty() || HomeNet.address(dns) != null) && HomeNet.endpoint(endpoint, 0) == endpoint
 
     companion object {
-        const val HANDSHAKE = "handshake"
-        const val NAME = "name"
+        /** Other fields (the Wi-Fi names of the first versions) are ignored; without an endpoint it is not [valid]. */
+        fun fromJson(o: JSONObject) = TunnelPause(o.optString("tunnel"), o.optString("endpoint"), o.optString("dns"))
+    }
+}
 
-        fun fromJson(o: JSONObject) = TunnelPause(o.optString("tunnel"),
-            o.optJSONArray("wifi")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { PauseWifi(it.optString("ssid"), it.optJSONArray("bssid").strings()) } } ?: emptyList(),
-            o.optString("check"), o.optString("endpoint"), o.optString("dns"))
+/**
+ * A network by its addresses, for the core (setNetworkInfo): [routes] = the networks reached without
+ * the default route, [key] = gateways and IPv4 addresses. Not the IPv6 addresses: Android changes
+ * those by itself every day; their networks are in [routes].
+ */
+data class NetId(val routes: String = "", val key: String = "") {
+    companion object {
+        fun of(lp: android.net.LinkProperties?): NetId = if (lp == null) NetId() else NetId(
+            lp.routes.filter { !it.isDefaultRoute }.map { it.destination.toString() }.distinct().sorted().joinToString(" "),
+            (lp.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway?.hostAddress } + lp.linkAddresses.map { it.address }.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress })
+                .distinct().sorted().joinToString(" "),
+        )
     }
 }
 
@@ -178,29 +183,37 @@ object HomeNet {
     /** The pauses for the core; what it would refuse is left out (the tunnel then stays on). */
     fun pausesJson(pauses: List<TunnelPause>, tunnels: List<Tunnel>): JSONArray = JSONArray(pauses.distinctBy { it.tunnel }.filter { p ->
         val t = tunnels.find { it.name == p.tunnel }
-        p.valid && t != null && !t.isTor && (p.check == TunnelPause.NAME || !t.isOpenVPN)
+        p.valid && t != null && !t.isTor && !t.isOpenVPN
     }.map { it.toJson() })
 
-    /**
-     * The networks of a pause after its dialog. A new one gets the Wi-Fi of now ([here]); changing one
-     * never adds a network (the phone may be in any Wi-Fi then). [ap]: the access point to insist on in
-     * [here], "" = any; [byName] false = access points do not count.
-     */
-    fun wifisAfter(old: List<PauseWifi>?, here: String, ap: String, byName: Boolean): List<PauseWifi> = when {
-        old == null -> listOf(PauseWifi(here, if (byName && ap.isNotEmpty()) listOf(ap) else emptyList()))
-        !byName -> old.map { it.copy(aps = emptyList()) }
-        else -> old.map { if (it.id != here) it else it.copy(aps = if (ap.isEmpty()) emptyList() else (it.aps + ap).distinct()) }
-    }
+    /** The server's home address if the tunnel's file has it (an endpoint in a private range), else "". */
+    fun suggestion(endpoints: List<String>?): String = endpoints?.firstNotNullOfOrNull { endpoint(it, 0) }.orEmpty()
 
-    /** What the core says about a pause ("pause" in a tunnel's status): text and whether the tunnel is paused. */
+    /** The time limit of the core (proofMaxRTT), for the texts. */
+    const val LIMIT_MS = 30
+
+    /** What the core says about a pause ("pause" in a tunnel's status). */
     fun stateText(state: String, ms: Long, endpoint: String): String = when (state) {
-        "paused" -> if (ms > 0) T("Paused: its server answered in this Wi-Fi ({ms} ms). Traffic for this tunnel goes direct here.", "ms" to ms) else T("Paused in this Wi-Fi. Traffic for this tunnel goes direct here.")
+        "paused" -> T("Paused: its server answered in this Wi-Fi ({ms} ms). Traffic for this tunnel goes direct here.", "ms" to ms)
         "checking" -> T("In use. Checking this Wi-Fi…")
-        "elsewhere" -> T("In use: this is none of its Wi-Fi networks.")
-        "no_name" -> T("In use: Android does not say which Wi-Fi this is. In the background it never does: open The Shunt once while you are in this Wi-Fi. The location permission and the phone's location must be on.")
-        "other_ap" -> T("In use: the name fits, but this access point is not on the list.")
+        "elsewhere" -> T("In use: you are not on a Wi-Fi.")
+        "other_net" -> T("In use: this is another Wi-Fi, {address} is not in its address range.", "address" to endpoint)
         "no_answer" -> T("In use: its server does not answer at {address} in this Wi-Fi.", "address" to endpoint)
         "slow" -> T("In use: the server answered, but too slowly for a home network ({ms} ms). Someone could be passing the packets on.", "ms" to ms)
+        "panic" -> T("Panic: everything is blocked, nothing is checked.")
         else -> T("In use: this network cannot be checked.")
+    }
+
+    /** The answer to "Test now". */
+    fun testText(state: String, ms: Long, endpoint: String): String = when (state) {
+        "paused" -> T("The server answers here, in {ms} ms. In this Wi-Fi the tunnel pauses.", "ms" to ms)
+        "slow" -> T("The server answers, but only after {ms} ms (at most {limit} ms count as home). The tunnel simply stays on.", "ms" to ms, "limit" to LIMIT_MS)
+        "no_answer" -> T("The server does not answer at {address}. The tunnel simply stays on here. At home: check the address and the port, and that the server also takes WireGuard from inside your home network.", "address" to endpoint)
+        "elsewhere" -> T("You are not on a Wi-Fi. The tunnel stays on. Test again at home.")
+        "other_net" -> T("{address} is not in the address range of this Wi-Fi, so nobody was asked. The tunnel simply stays on here.", "address" to endpoint)
+        "panic" -> T("Panic is on: nothing is checked.")
+        "off" -> T("Switch the VPN on first, the test runs in it.")
+        "checking" -> T("The network changed during the test. Try again.")
+        else -> T("This network cannot be checked. The tunnel stays on.")
     }
 }

@@ -234,13 +234,12 @@ class ShuntVpnService : VpnService() {
         private var appliedAddrs: Set<String> = emptySet()
         private var appliedLink: String? = null
         private var appliedWifiKey = ""
-        /** What the core knows as the network now (its handle, the access point); 0 = nothing yet. */
+        /** What the core knows as the network now (its handle, its addresses); 0 = nothing yet. */
         @Volatile private var appliedId = 0L
-        private var appliedAp = ""
+        private var appliedNet = NetId()
         /** The core was told that the network is gone; the next [settle] says what comes now. */
         @Volatile private var left = false
         private val netLock = Any()
-        private val wifis = java.util.Collections.synchronizedSet(mutableSetOf<Network>())
         /** The network the system uses now (we are not in our own VPN, so it is a real one). */
         private fun active(): Network? = cm.activeNetwork?.takeIf {
             cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true
@@ -256,33 +255,22 @@ class ShuntVpnService : VpnService() {
             VpnState.privateDns.value = n?.let { cm.getLinkProperties(it) }?.isPrivateDnsActive == true
             // the kind of network for link:wifi / link:mobile routes (and network profiles)
             val link = linkOf(n?.let { cm.getNetworkCapabilities(it) })
-            // the Wi-Fi name only as a hash and only from Pro on or for a pause (readWifi): a change between two Wi-Fis re-rates too
+            // the Wi-Fi name only as a hash and only from Pro on (Defense.ssidFor): a change between two Wi-Fis re-rates too
             val st = if (link == "wifi" || link != appliedLink) Store.load(this@ShuntVpnService) else null
             val id = n?.networkHandle ?: 0L
-            if (st != null) readWifi(st, link, id)
-            val wifiId = if (link == "wifi") readName else ""
-            val ap = if (link == "wifi") readAp else ""
+            val net = NetId.of(n?.let { cm.getLinkProperties(it) })
+            val wifiId = st?.let { Defense.ssidFor(this@ShuntVpnService, it, link) }?.takeIf { it.isNotEmpty() }?.let { Defense.wifiId(it) }.orEmpty()
             // under the lock: [leave] runs on another thread and has to name the network the core knows
-            synchronized(netLock) { if (left || link != appliedLink || wifiId != appliedWifiKey || id != appliedId || ap != appliedAp) {
+            synchronized(netLock) { if (left || link != appliedLink || wifiId != appliedWifiKey || id != appliedId || net != appliedNet) {
                 VpnState.engine?.let {
                     left = false
                     // the core gets the ids, never the name (Wi-Fi profiles hold ids)
-                    it.setNetworkInfo(id, link, wifiId, ap)
-                    appliedLink = link; appliedWifiKey = wifiId; appliedId = id; appliedAp = ap; VpnState.link = link
+                    it.setNetworkInfo(id, link, wifiId, net.routes, net.key)
+                    appliedLink = link; appliedWifiKey = wifiId; appliedId = id; appliedNet = net; VpnState.link = link
                     Defense.network(this@ShuntVpnService, it, st ?: Store.load(this@ShuntVpnService), link)
                 }
             } }
             notifyStatus()
-        }
-
-        /** Reads name and access point of the Wi-Fi [id] if Android gives them out right now, else keeps what is known of it. */
-        private fun readWifi(s: Settings, link: String, id: Long) {
-            if (id != readId) { readId = id; readName = ""; readAp = "" }
-            // two Wi-Fi networks at once (the phone is moving over): the name could be the other one's
-            if (link != "wifi" || wifis.size > 1 || !(s.shows("wifi.list") || s.pauses.isNotEmpty())) return
-            val name = Defense.currentSsid(this@ShuntVpnService).ifEmpty { return }
-            readName = Defense.wifiId(name)
-            readAp = Defense.currentAp(this@ShuntVpnService)
         }
 
         /**
@@ -297,6 +285,18 @@ class ShuntVpnService : VpnService() {
             }
         }
 
+        /**
+         * The Wi-Fi in use got other addresses or another gateway: that can be another network. The core
+         * hears it at once, so a tunnel that pauses here is in use again until its server has answered anew.
+         */
+        private fun readdressed(network: Network, lp: LinkProperties) = synchronized(netLock) {
+            val net = NetId.of(lp)
+            if (network.networkHandle == appliedId && appliedLink == "wifi" && !left && net != appliedNet) VpnState.engine?.let {
+                it.setNetworkInfo(appliedId, "wifi", appliedWifiKey, net.routes, net.key)
+                appliedNet = net
+            }
+        }
+
         private fun linkOf(caps: NetworkCapabilities?): String = when {
             caps == null -> ""
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
@@ -306,7 +306,7 @@ class ShuntVpnService : VpnService() {
         }
 
         /** Any change of any real network: look again a moment later (changes come in bursts). */
-        fun later() {
+        private fun later() {
             if (applied != null && active() != applied) leave()
             main.removeCallbacks(settle)
             main.postDelayed(settle, 1000)
@@ -318,15 +318,14 @@ class ShuntVpnService : VpnService() {
         }
 
         override fun onLost(network: Network) {
-            wifis -= network
             if (network.networkHandle == appliedId) leave()
             later()
         }
-        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = later()
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { // e.g. metered; the first one follows onAvailable
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifis += network
+        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+            readdressed(network, lp)
             later()
         }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = later() // e.g. metered
 
         fun stop() = main.removeCallbacks(settle)
     }
@@ -503,16 +502,7 @@ class ShuntVpnService : VpnService() {
         // One VPN per process, whichever service instance started it; only
         // touched on the worker.
         private var tun: ParcelFileDescriptor? = null
-        @Volatile private var netCallback: ConnectivityManager.NetworkCallback? = null
-
-        /**
-         * Ids of the name and access point of a Wi-Fi connection (its handle) as last read. Android gives them
-         * out only while the app is in use, and one connection never changes its name: once read, it holds
-         * until the phone leaves this Wi-Fi, over restarts of the VPN too. Only touched on the main thread.
-         */
-        private var readId = 0L
-        private var readName = ""
-        private var readAp = ""
+        private var netCallback: ConnectivityManager.NetworkCallback? = null
         const val ACTION_STOP = "org.theshunt.app.STOP"
         private const val CHANNEL = "status"
         const val NOTIFY_ID = 1
@@ -531,16 +521,11 @@ class ShuntVpnService : VpnService() {
         }
         fun stop(ctx: Context) = ctx.startService(Intent(ctx, ShuntVpnService::class.java).setAction(ACTION_STOP))
 
-        /** Looks at the network once more: the app is open now, so Android may give out the Wi-Fi name. */
-        fun lookAgain() { (netCallback as? NetWatch)?.later() }
-
         /** Applies changed app rules to the running core without dropping the VPN. */
         fun applyRules(ctx: Context, s: Settings): String? {
             val e = VpnState.engine ?: return null
             return try {
-                e.setRules(s.coreJson(ctx)); Defense.apply(ctx, e, s)
-                if (s.pauses.isNotEmpty()) lookAgain() // the first pause: the Wi-Fi name was not needed before
-                null
+                e.setRules(s.coreJson(ctx)); Defense.apply(ctx, e, s); null
             } catch (ex: Exception) {
                 ex.message
             }

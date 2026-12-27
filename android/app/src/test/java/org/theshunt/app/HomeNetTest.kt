@@ -11,9 +11,8 @@ class HomeNetTest {
     private val home = Tunnel("home", "x")
     private val tor = Tunnel("tor", "x", Tunnel.TOR)
     private val ovpn = Tunnel("ov", "x", Tunnel.OPENVPN)
-    private val id = "0123456789ab"
     private val rule = DestRule(listOf("192.168.178.0/24"), "tunnel:home", listOf("tcp/9100"), listOf("com.example.print"), "printer")
-    private val pause = TunnelPause("home", listOf(PauseWifi(id)), endpoint = "192.168.178.1:51820", dns = "192.168.178.3")
+    private val pause = TunnelPause("home", "192.168.178.1:51820", "192.168.178.3")
 
     @Test fun ranges() {
         assertEquals(listOf("192.168.178.0/24", "10.0.0.7"), HomeNet.ranges("192.168.178.20/24, 10.0.0.7 10.0.0.7/32"))
@@ -80,16 +79,15 @@ class HomeNetTest {
     }
 
     @Test fun pausesForTheCore() {
-        val name = TunnelPause("ov", listOf(PauseWifi(id, listOf(id))), TunnelPause.NAME)
-        val a = HomeNet.pausesJson(listOf(pause, name, pause.copy(tunnel = "tor"), pause.copy(tunnel = "gone"), pause.copy(dns = "")), listOf(home, tor, ovpn))
-        assertEquals(listOf("home", "ov"), (0 until a.length()).map { a.getJSONObject(it).getString("tunnel") }) // no Tor, none twice
-        assertEquals("192.168.178.1:51820", a.getJSONObject(0).getString("endpoint"))
-        assertEquals(id, a.getJSONObject(0).getJSONArray("wifi").getJSONObject(0).getString("ssid"))
-        assertEquals(0, HomeNet.pausesJson(listOf(pause.copy(tunnel = "ov")), listOf(ovpn)).length()) // OpenVPN has no handshake check
+        val a = HomeNet.pausesJson(listOf(pause, pause.copy(tunnel = "ov"), pause.copy(tunnel = "tor"), pause.copy(tunnel = "gone"), pause.copy(dns = "")), listOf(home, tor, ovpn))
+        assertEquals(1, a.length()) // WireGuard only, none twice
+        val o = a.getJSONObject(0)
+        assertEquals(setOf("tunnel", "endpoint", "dns"), o.keys().asSequence().toSet())
+        assertEquals("192.168.178.1:51820", o.getString("endpoint"))
     }
 
     @Test fun storedAndReadBack() {
-        val s = Settings(destRules = listOf(rule), pauses = listOf(pause, TunnelPause("ov", listOf(PauseWifi(id, listOf(id))), TunnelPause.NAME)))
+        val s = Settings(destRules = listOf(rule), pauses = listOf(pause, TunnelPause("other", "10.0.0.1:5000")))
         // without dns_servers: checking those needs Android itself
         fun read(o: JSONObject) = Settings.fromJson(JSONObject(o.toString()).apply { remove("dns_servers") })
         val r = read(s.toJson())
@@ -103,9 +101,21 @@ class HomeNetTest {
 
     @Test fun unusableEntriesAreDropped() {
         val s = Settings.fromJson(JSONObject("""{"dest_rules":[{"ranges":["x"],"route":"direct"},{"ranges":[],"route":"direct"},{"ranges":["10.0.0.0/8"],"route":""},{"ranges":["10.0.0.0/8"],"ports":["80"],"route":"direct"},{"ranges":["10.0.0.0/8"],"route":"direct"}],
-            "tunnel_pauses":[{"tunnel":"home","check":"router","wifi":[{"ssid":"$id"}]},{"tunnel":"home","check":"handshake","endpoint":"203.0.113.5:51820","wifi":[{"ssid":"$id"}]},{"tunnel":"home","check":"name","wifi":[]},{"tunnel":"home","check":"name","wifi":[{"ssid":"Home WiFi"}]},{"tunnel":"home","check":"name","wifi":[{"ssid":"$id"}]}]}"""))
+            "tunnel_pauses":[{"tunnel":"home","endpoint":"203.0.113.5:51820"},{"tunnel":"","endpoint":"10.0.0.1:1"},{"tunnel":"home","endpoint":"10.0.0.1:1","dns":"pi.hole"}]}"""))
         assertEquals(listOf(DestRule(listOf("10.0.0.0/8"), "direct")), s.destRules)
-        assertEquals(listOf(TunnelPause("home", listOf(PauseWifi(id)), TunnelPause.NAME)), s.pauses)
+        assertTrue(s.pauses.isEmpty())
+    }
+
+    /** Entries of the test versions, which went by the name of the Wi-Fi: without an address of the server they never pause. */
+    @Test fun oldEntriesByName() {
+        val wifi = """"wifi":[{"ssid":"0123456789ab","bssid":[]}]"""
+        val s = Settings.fromJson(JSONObject("""{"tunnel_pauses":[{"tunnel":"a","check":"name",$wifi},{"tunnel":"b","check":"name","endpoint":"","dns":"10.0.0.1",$wifi},{"tunnel":"home","check":"handshake","endpoint":"192.168.178.1:51820","dns":"192.168.178.3",$wifi}]}"""))
+        assertEquals(listOf(pause), s.pauses)
+    }
+
+    @Test fun suggestedAddress() {
+        assertEquals("192.168.178.2:51820", HomeNet.suggestion(listOf("192.168.178.2:51820")))
+        for (e in listOf(null, emptyList(), listOf("vpn.example.org:51820"), listOf("203.0.113.5:51820"))) assertEquals("", HomeNet.suggestion(e))
     }
 
     @Test fun renamedAndLocked() {
@@ -116,30 +126,5 @@ class HomeNetTest {
         val l = s.copy(tunnels = listOf(home.copy(sealed = "s"), ovpn)).withoutLocked()
         assertEquals("block", l.destRules.single().route)
         assertTrue(l.pauses.isEmpty())
-    }
-
-    @Test fun strictCheckNamesTheWeakOne() {
-        val weak = pause.copy(check = TunnelPause.NAME, endpoint = "")
-        fun ids(p: TunnelPause) = StrictCheck.findings(Settings(tunnels = listOf(home), pauses = listOf(p)), emptyList()).map { it.id }
-        assertEquals(listOf("pause.name"), ids(weak))
-        assertEquals(emptyList<String>(), ids(pause))
-    }
-
-    @Test fun changingAPauseTrustsNoOtherWifi() {
-        val cafe = "ba9876543210"
-        val ap = "aaaaaaaaaaaa"
-        val old = listOf(PauseWifi(id, listOf(ap)))
-        assertEquals(old, HomeNet.wifisAfter(old, cafe, "bbbbbbbbbbbb", true))
-        assertEquals(old, HomeNet.wifisAfter(old, "", "", true)) // not on a Wi-Fi
-        assertEquals(listOf(PauseWifi(id)), HomeNet.wifisAfter(old, cafe, "", false))
-        assertEquals(listOf(PauseWifi(id, listOf(ap, "bbbbbbbbbbbb"))), HomeNet.wifisAfter(old, id, "bbbbbbbbbbbb", true))
-        assertEquals(listOf(PauseWifi(id)), HomeNet.wifisAfter(old, id, "", true))
-        assertEquals(listOf(PauseWifi(cafe, listOf(ap))), HomeNet.wifisAfter(null, cafe, ap, true))
-        assertEquals(listOf(PauseWifi(cafe)), HomeNet.wifisAfter(null, cafe, ap, false))
-    }
-
-    @Test fun apIds() {
-        assertEquals(Defense.apId("AA:BB:CC:00:11:22"), Defense.apId("aa:bb:cc:00:11:22"))
-        assertTrue(Defense.isWifiId(Defense.apId("aa:bb:cc:00:11:22")))
     }
 }

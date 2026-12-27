@@ -115,9 +115,6 @@ private fun App() {
     if (tab > (if (showPorts) 5 else 4)) tab = 0
     var message by remember { mutableStateOf<String?>(null) }
     val status by rememberStatus()
-    // Android tells the Wi-Fi name only while the app is open: a tunnel that pauses at home needs it
-    val started = rememberStarted()
-    LaunchedEffect(started) { if (started && settings.pauses.isNotEmpty()) ShuntVpnService.lookAgain() }
     val update: (Settings) -> Unit = { s ->
         // the tunnels' keys are sealed in the key store first: when it fails, nothing
         // is written (never keys in clear) and the change is not taken
@@ -451,9 +448,7 @@ private fun TunnelCard(t: JSONObject, st: JSONObject, history: History? = null, 
             androidx.compose.material3.LinearProgressIndicator(progress = { boot / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = LocalShunt.current.accent)
             KV("Tor", "$boot %")
         }
-        val pause = t.optJSONObject("pause")?.optString("state")
-        if (pause == "paused") Hint("Not needed in this Wi-Fi: traffic for this tunnel goes direct here.")
-        else if (pause == "no_name") Hint("Android does not say which Wi-Fi this is, so the tunnel stays in use.")
+        if (t.optJSONObject("pause")?.optString("state") == "paused") Hint("Not needed at home: traffic for this tunnel goes direct here.")
         if (asleep) Hint("Not used right now – saves battery. Connects when an app needs it.")
         else if (torStarting) Unit
         else if (!up) KV("error", t.optString("error"), valueColor = LocalShunt.current.bad)
