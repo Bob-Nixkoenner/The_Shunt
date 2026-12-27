@@ -260,7 +260,15 @@ func TestStopEndsRetry(t *testing.T) {
 		return d.DialContext(ctx, network, silent.LocalAddr().String())
 	}
 	conf := wgDNSServer(t, 1, "")
-	before := engineGoroutines() // with the server of the test
+	// the server of the test counts too; a goroutine shows its name only once it has run
+	before := engineGoroutines()
+	for i := 0; i < 100 && before < 1; i++ {
+		time.Sleep(20 * time.Millisecond)
+		before = engineGoroutines()
+	}
+	if before != 1 {
+		t.Fatalf("%d goroutines at the start, want 1", before)
+	}
 	named := strings.Replace(conf, "127.0.0.1:", "vpn.test:", 1)
 	e, _ := startWith(t, Options{DialDirect: dial}, map[string]any{
 		"tunnels": []map[string]any{
