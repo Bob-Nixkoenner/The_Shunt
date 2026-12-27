@@ -35,6 +35,13 @@ class FilterExtrasTest {
         dir.deleteRecursively()
     }
 
+    @Test fun brokenListsFromStatus() {
+        val st = org.json.JSONObject("""{"filter_errors":[{"name":"malware","error":"no usable entries","old":true},{"name":"my-ads","error":"open: no such file"}]}""")
+        assertEquals(listOf(FilterError("malware", true), FilterError("my-ads", false)), filterErrors(st))
+        assertEquals(emptyList<FilterError>(), filterErrors(org.json.JSONObject("{}")))
+        assertEquals(emptyList<FilterError>(), filterErrors(null))
+    }
+
     @Test fun customListNames() {
         assertEquals("my-ads", Blocklists.customName("Ads", emptyList()))
         assertEquals("my-ads2", Blocklists.customName("ads", listOf("my-ads")))
