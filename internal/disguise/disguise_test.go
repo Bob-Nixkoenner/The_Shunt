@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -246,6 +247,7 @@ type relay struct {
 	mu     sync.Mutex
 	pkts   [][]byte // what the client sent, first bytes and length below
 	passes func(n int, p []byte) bool
+	gone   atomic.Bool // the address no longer exists: nothing passes, either way
 }
 
 func newRelay(t *testing.T, server string, passes func(n int, p []byte) bool) *relay {
@@ -291,7 +293,7 @@ func newRelay(t *testing.T, server string, passes func(n int, p []byte) bool) *r
 						if errors.Is(err, net.ErrClosed) {
 							return
 						}
-						if err == nil {
+						if err == nil && !r.gone.Load() {
 							c.WriteTo(buf[:n], from)
 						}
 					}
@@ -304,7 +306,7 @@ func newRelay(t *testing.T, server string, passes func(n int, p []byte) bool) *r
 				f.dead = true
 			}
 			f.n++
-			if !f.dead {
+			if !f.dead && !r.gone.Load() {
 				f.up.Write(p)
 			}
 		}
@@ -434,9 +436,16 @@ func initiations(ps [][]byte) (n int) {
 	return n
 }
 
-// disguisedStart: filler, then the initiation as the eighth packet.
-func disguisedStart(t *testing.T, what string, ps [][]byte) {
+// disguisedStart: filler, then the initiation as the eighth packet. Data of
+// the session before (the end of the last connection) may lie in between.
+func disguisedStart(t *testing.T, what string, all [][]byte) {
 	t.Helper()
+	var ps [][]byte
+	for _, p := range all {
+		if !bytes.HasPrefix(p, []byte{4, 0, 0, 0}) {
+			ps = append(ps, p)
+		}
+	}
 	at := -1
 	for i, p := range ps {
 		if isInitiation(p) {
@@ -491,7 +500,11 @@ func TestEndToEnd(t *testing.T) {
 	if n := initiations(r.take()); n != 0 {
 		t.Errorf("BindUpdate made %d handshakes", n)
 	}
-	// the server has another address now (DDNS), as Engine.reconnect does it
+	// the server has another address now (DDNS), as Engine.reconnect does it.
+	// The old one is gone first: WireGuard follows the address of the last
+	// packet it got, a late one from there would take the tunnel back
+	r.gone.Store(true)
+	time.Sleep(200 * time.Millisecond)
 	r2 := newRelay(t, srv, nil)
 	if err := c.dev.IpcSet(fmt.Sprintf("public_key=%s\nendpoint=%s\n", hex.EncodeToString(c.peer[:]), r2.addr)); err != nil {
 		t.Fatal(err)
