@@ -78,7 +78,7 @@ fun AppDnsChoice(label: String, pkg: String, settings: Settings, update: (Settin
                 Option(T("As for all apps"), if (settings.dnsMode == DnsMode.REDIRECT) T("Now: redirect.") else T("Now: allow."), own == null) { pick(null) }
                 Option(T("Allow"), T("The app may ask its own DNS server; the DNS filter does not see those names."), own == DnsMode.ALLOW) { pick(DnsMode.ALLOW) }
                 Option(T("Redirect"), T("Whatever DNS server the app asks, The Shunt answers, with the app's route and the DNS filter."), own == DnsMode.REDIRECT) { pick(DnsMode.REDIRECT) }
-                Option(T("Block"), T("The app gets no DNS at all and can only reach addresses it already knows; its route stays."), own == DnsMode.BLOCK) { pick(DnsMode.BLOCK) }
+                Option(T("Block"), T("The app's own DNS queries are refused. Names another app has just looked up can still reach it from Android's memory. Its route stays."), own == DnsMode.BLOCK) { pick(DnsMode.BLOCK) }
                 DnsLimits()
             }
         },

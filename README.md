@@ -329,7 +329,7 @@ No account, no telemetry.
 - **DNS servers**: a query without an answer is asked of the next server; your own servers
   can be added, and the DNS lines of the tunnels can be ignored.
 - **Apps with their own DNS server** (a built-in 8.8.8.8): allowed by default; per app or for all
-  apps they can be redirected to The Shunt's DNS and filter, or an app gets no DNS at all. DNS
+  apps they can be redirected to The Shunt's DNS and filter, or the queries of an app are refused. DNS
   hidden in ordinary HTTPS is only caught for known providers.
 - **Devices at home** (Ports tab, from Pro on): address ranges, optionally with ports and apps, always go
   through the tunnel you choose; blocked apps stay blocked. A WireGuard tunnel can pause at home: where

@@ -236,7 +236,7 @@ private fun PauseDialog(t: Tunnel, old: TunnelPause?, onDone: (TunnelPause?) -> 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Gap.rows)) {
                 Hint("You are at home where this tunnel's own server answers over the Wi-Fi. The name of the Wi-Fi does not matter, and no location permission is needed.")
-                OutlinedTextField(address, { address = it }, label = { Text(T("Address of the server at home")) }, singleLine = true, isError = address.isNotBlank() && ep == null)
+                OutlinedTextField(address, { address = it }, label = { Text(T("Address of the server at home")) }, modifier = Modifier.padding(top = 8.dp), singleLine = true, isError = address.isNotBlank() && ep == null)
                 Hint(T("Its address in your home network, not the one inside the tunnel, for example 192.168.178.1. Often it is the router. Without a port: {port}.", "port" to port))
                 if (address.isNotBlank() && ep == null) Text(T("Use a home address like 192.168.178.1, with the port if it is not {port}.", "port" to port), color = c.bad, fontSize = 12.5.sp)
                 HomeTest(t, ep)
