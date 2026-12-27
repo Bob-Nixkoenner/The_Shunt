@@ -106,6 +106,34 @@ Manche Apps fragen fest eingebaute Server (8.8.8.8) statt `10.111.0.53` und komm
 - **UIDs:** Teilen sich Apps eine UID, gilt die strengste Wahl. Apps im Arbeitsprofil haben eigene UIDs und werden in der Shunt-App des Arbeitsprofils eingestellt. Unbekannter Besitzer: die Wahl für alle.
 - **Noch zu messen (Emulator):** ob Androids gemeinsamer DNS-Zwischenspeicher einer App mit `block` Namen liefert, die eine andere App gerade aufgelöst hat (dann sieht unser Kern die Anfrage nie).
 
+## Heimnetz: Zielregeln und Tunnelpause
+
+Reiter Ports (ab Profi, oder sobald etwas eingestellt ist). Code: `HomeNet.kt`, `HomeNetUi.kt`; Kern: `rules.go`, `pause.go`, `wgproof.go`, `gatebind.go`.
+
+**Zielregeln** („Geräte zu Hause über einen Tunnel“): Adressbereiche, optional Ports und Apps, mit eigenem Weg. In `settings.json` `dest_rules` (Paketnamen), im Kern `rules` (UIDs, `keep_block: true`).
+
+- **Reihenfolge:** Panik, „alles durchlassen“ und „Alles über Tor“ gehen vor. Dann die erste passende Regel, dann der Weg der App, dann der Standard. DNS-Anfragen folgen nicht den Zielregeln, sondern wie bisher der App (und den Domain-Regeln).
+- **`keep_block`:** Eine gesperrte App bleibt gesperrt. Das gilt auch für `link:…` im falschen Netz und für Apps ohne eigenen Weg, wenn der Standard `block` ist; dann hilft nur, die App in der Regel zu nennen. Ohne `keep_block` (Windows, Desktop) gewinnt die Regel wie bisher.
+- **Apps weg:** Sind alle genannten Apps deinstalliert, fällt die Regel weg (ohne Apps gälte sie sonst für alle). Wird der Tunnel gelöscht oder ist er gesperrt, blockiert die Regel.
+- **Gleicher Bereich woanders:** Auch im Netz von Freunden mit 192.168.178.x gehen diese Adressen durch den Tunnel.
+
+**Tunnelpause** („Zu Hause nicht nötig“): In den genannten WLANs geht alles direkt, was durch diesen einen Tunnel ginge (App-Wege, Standard, Zielregeln). Der Tunnel darf dann einschlafen. Trägt er andere Tunnel (`via`) oder hat er eingehende Ports, läuft er weiter.
+
+| Feld in `pause` (Kern) | Bedeutung |
+|---|---|
+| `tunnel` | Name; kein Tor-Tunnel |
+| `wifi` | Liste aus `ssid` und optional `bssid`, beides nur als Kennung (Hash) |
+| `check` | `handshake` oder `name`; anderes wird abgelehnt |
+| `endpoint` | nur bei `handshake`: private Adresse und Port des WireGuard-Servers im Heimnetz |
+| `dns` | DNS-Server während der Pause; leer = der des direkten Wegs |
+
+- **`handshake`:** Neben dem Namen muss der Server des Tunnels auf einem WireGuard-Handshake antworten, über einen an dieses WLAN gebundenen Socket. Wiederholt wird jede Minute. Der Handshake wird nicht abgeschlossen, die laufende Sitzung bleibt.
+- **Grenze:** Ein falsches WLAN kann die Pakete an den echten Server zu Hause weiterreichen. Dagegen hilft nur die Zeitgrenze von 30 ms (bester von 5 Versuchen). Das ist kein Beweis für den Ort.
+- **`name`:** nur nach ausdrücklicher Wahl mit Warnung, bei OpenVPN die einzige Möglichkeit. Die Sicherheitsprüfung nennt solche Tunnel.
+- **Ohne Namen keine Pause:** Android nennt den WLAN-Namen nur, solange die App offen ist (`ACCESS_BACKGROUND_LOCATION` fordern wir bewusst nicht an). Einmal gelesen, gilt er bis zum Ende dieser WLAN-Verbindung. Kommst du mit geschlossener App nach Hause, bleibt der Tunnel an, bis du die App öffnest. Einen Wechsel des Zugangspunkts bei geschlossener App sieht die App nicht.
+- **Verlassen:** Meldet Android, dass das Netz weg ist, endet die Pause sofort, nicht erst nach der Beruhigungszeit von 1 s; direkte Verbindungen werden gekappt. Bis zur Meldung hält die Bindung an das WLAN: Die Sockets können nicht ins Mobilfunknetz ausweichen. Bis das neue Netz feststeht, sind `link:`-Wege gesperrt.
+- **Noch zu messen (Gerät):** ob die FRITZ!Box auf ihrer LAN-Adresse WireGuard-Handshakes beantwortet; Antwortzeit im WLAN mit Stromsparen (reichen 30 ms?); `bindSocket` der VPN-App mit und ohne Sperre; WLAN → Mobilfunk mit offener Verbindung; Mesh-Wechsel.
+
 ## Offen / nächste Schritte
 
 - Test auf einem echten Handy (eigene WireGuard-Peers nötig, nicht die des Laptops).

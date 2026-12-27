@@ -64,15 +64,17 @@ object Portlist {
     } catch (e: Exception) { false }
 }
 
-/** Ports tab: per tunnel, which apps on this phone may be reached from the tunnel. Everything else stays closed. */
+/** Ports tab: address ranges through a tunnel and tunnels that pause at home (HomeNetUi.kt), then per tunnel, which apps on this phone may be reached from the tunnel. Everything else stays closed. */
 @Composable
-fun PortsScreen(settings: Settings, update: (Settings) -> Unit, say: (String) -> Unit) {
+fun PortsScreen(settings: Settings, update: (Settings) -> Unit, status: JSONObject?, say: (String) -> Unit) {
     val ctx = LocalContext.current
     val c = LocalShunt.current
     val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf(Portlist.load(ctx)) }
     val tunnels = settings.tunnels.filter { !it.isTor }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Gap.screen), verticalArrangement = Arrangement.spacedBy(Gap.sections)) {
+        DestRulesSection(settings, update)
+        PauseSection(settings, update, status)
         Section("Ports") {
             Text(T("Other devices in a tunnel can only reach this phone on the ports you open here. Everything else stays closed. Restart the VPN after a change."), color = c.muted, fontSize = 13.sp)
             ShuntButton(T("Update the app list"), {

@@ -46,6 +46,7 @@ object Levels {
         // tunnels: a tunnel through another one (shown in Simple while one is set)
         "tunnel.multihop" to PRO,
         // the Ports tab: let devices in a tunnel reach apps on this phone (shown while a port is open)
+        // (the same tab: address ranges through a tunnel and tunnels that pause at home, shown while set)
         "tab.ports" to PRO,
         // apps: Simple keeps the route per app and "All other apps"; the
         // per-network defaults (network profiles) are Pro (shown while set)
@@ -205,6 +206,10 @@ object StrictCheck {
         }
         for (p in s.networks) if (s.tunnels.isNotEmpty() && direct(p.route) && !s.torAll) {
             out += Finding(true, "network.direct", if (p.link == "wifi") "On Wi-Fi all other apps go direct: they are not protected by a tunnel." else "On mobile data all other apps go direct: they are not protected by a tunnel.", subject = p.link)
+        }
+        // anybody can give a Wi-Fi this name; with the check by handshake that is not enough
+        if (!s.torAll) for (p in s.pauses) if (p.check == TunnelPause.NAME) {
+            out += Finding(false, "pause.name", "Tunnel “{tunnel}” pauses by the name of the Wi-Fi alone: in a fake Wi-Fi with that name its traffic goes direct.", listOf("tunnel" to p.tunnel), subject = p.tunnel)
         }
         for (t in s.tunnels) if (t.isOpenVPN && t.name in noWrap) {
             out += Finding(true, "ovpn.nowrap", "Tunnel “{tunnel}”: the OpenVPN file has no tls-crypt or tls-auth: the server answers anyone, port scans and attacks on the TLS handshake are not held back.", listOf("tunnel" to t.name), subject = t.name)

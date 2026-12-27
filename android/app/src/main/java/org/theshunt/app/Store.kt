@@ -148,6 +148,10 @@ data class Settings(
     val mullvadExits: List<MullvadExit> = emptyList(),
     /** Names the DNS filter never blocks (Pro): one entry per line, as in a filter list ("||example.com^", "example.com", "@@||example.com^"). */
     val allowText: String = "",
+    /** Address ranges with a route of their own, before the app routes; the first that fits wins, see HomeNet.kt. */
+    val destRules: List<DestRule> = emptyList(),
+    /** Tunnels that are not needed in some Wi-Fi networks. */
+    val pauses: List<TunnelPause> = emptyList(),
 ) {
     /** Whether a part of the app shows in the current level (Levels.TABLE). */
     fun shows(key: String) = Levels.shows(key, level)
@@ -203,7 +207,7 @@ data class Settings(
         }
         val left = tunnels.filter { it.name !in gone }
         if (torAll && tunnels.firstOrNull { it.isTor }?.name in gone) {
-            return copy(tunnels = left, defaultRoute = "block", apps = apps.mapValues { "block" }, networks = emptyList(), torAll = false)
+            return copy(tunnels = left, defaultRoute = "block", apps = apps.mapValues { "block" }, networks = emptyList(), torAll = false, destRules = emptyList(), pauses = emptyList())
         }
         fun r(route: String) = if (route.startsWith("tunnel:") && route.removePrefix("tunnel:") in gone) "block" else route
         return copy(
@@ -211,6 +215,8 @@ data class Settings(
             defaultRoute = r(defaultRoute),
             apps = apps.mapValues { (_, route) -> r(route) },
             networks = networks.map { it.copy(route = r(it.route)) },
+            destRules = destRules.map { it.copy(route = r(it.route)) },
+            pauses = pauses.filter { it.tunnel !in gone },
         )
     }
 
@@ -237,6 +243,9 @@ data class Settings(
         put("opsec_undo", JSONObject(opsecUndo))
         put("defense", defense)
         put("net_classes", JSONObject(netClasses))
+        // the file's (package names); the core gets "rules" and "pause" instead, see coreJson
+        if (destRules.isNotEmpty()) put("dest_rules", JSONArray(destRules.map { it.toJson() }))
+        if (pauses.isNotEmpty()) put("tunnel_pauses", JSONArray(pauses.map { it.toJson() }))
         if (allowText.isNotEmpty()) put("allow_text", allowText) // the file's; the core gets the list file instead, see coreJson
     }
 
@@ -255,7 +264,8 @@ data class Settings(
         val lists = listsJson(ctx, filterLists)
         val tor = tunnels.firstOrNull { it.isTor }
         if (torAll && tor != null) {
-            // everything on the Tor tunnel: the default, every app, no per-network profile
+            // everything on the Tor tunnel: the default, every app, no per-network profile, no
+            // address rule and no pause ("rules" and "pause" are not set here)
             val route = "tunnel:${tor.name}"
             for (k in uids.keys().asSequence().toList()) uids.put(k, route)
             return toJson().put("default", route).put("networks", JSONArray())
@@ -271,6 +281,8 @@ data class Settings(
         }
         return toJson()
             .put("networks", coreNetworks(ctx))
+            .put("rules", HomeNet.rulesJson(destRules, tunnels, ::uid))
+            .put("pause", HomeNet.pausesJson(pauses, tunnels))
             .put("apps", uids)
             .put("app_dns", dns)
             .put("blocklists", lists)
@@ -355,6 +367,9 @@ data class Settings(
                 opsecUndo = o.optJSONObject("opsec_undo")?.let { u -> u.keys().asSequence().associateWith { u.optBoolean(it) } } ?: emptyMap(),
                 hiddenWarnings = HiddenWarning.listFrom(o.optJSONArray("hidden_warnings")),
                 allowText = o.optString("allow_text"),
+                // entries the core would refuse are dropped: it would refuse everything, and the VPN would not start
+                destRules = objects(o, "dest_rules").map { DestRule.fromJson(it) }.filter { it.valid },
+                pauses = objects(o, "tunnel_pauses").map { TunnelPause.fromJson(it) }.filter { it.valid },
                 mullvadLogins = MullvadLogin.listFrom(o.optJSONArray("mullvad"), v),
                 mullvadExits = MullvadExit.listFrom(o.optJSONArray("mullvad_exits")),
                 networks = o.optJSONArray("networks")?.let { a ->
@@ -363,6 +378,9 @@ data class Settings(
                 } ?: emptyList(),
             )
         }
+
+        private fun objects(o: JSONObject, key: String): List<JSONObject> =
+            o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 
         /** The public resolvers offered by default (Cloudflare, Google). */
         val DEFAULT_DNS = listOf("1.1.1.1", "8.8.8.8")
@@ -483,6 +501,8 @@ object Store {
             apps = s.apps.mapValues { (_, route) -> r(route) },
             networks = s.networks.map { it.copy(route = r(it.route)) },
             mullvadExits = s.mullvadExits.map { if (it.tunnel == from) it.copy(tunnel = to) else it },
+            destRules = s.destRules.map { it.copy(route = r(it.route)) },
+            pauses = s.pauses.map { if (it.tunnel == from) it.copy(tunnel = to) else it },
         )
     }
 
