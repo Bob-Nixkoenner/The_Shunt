@@ -110,34 +110,38 @@ class ShuntVpnService : VpnService() {
         return START_STICKY
     }
 
+    /**
+     * Starts the VPN, or restarts it with the settings of now. On a restart the new TUN is
+     * established while the old one is still up: Android then swaps them in one step, and no
+     * app gets out in between. Only after that the old engine stops and its TUN closes, and
+     * the new engine starts last: two engines at once would share ports, sockets, the
+     * openvpn/tor processes and the work folder. Until it reads the new TUN, packets wait
+     * there (or are dropped and sent again by the apps).
+     */
     private fun startEngine() {
-        stopEngine()
-        val settings = Store.load(this)
-        // tunnels whose keys this phone cannot open (key store key gone): the core does
-        // not get them and their apps block (Settings.withoutLocked), the VPN still comes up
-        settings.tunnels.filter { it.locked }.takeIf { it.isNotEmpty() }?.let { l ->
-            Log.w(TAG, "locked tunnels (keys not readable on this phone), their routes block: ${l.joinToString { it.name }}")
-        }
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val pfd: ParcelFileDescriptor
+        val settings: Settings
+        val conf: String
         try {
-            val b = Builder()
-                .setSession("The Shunt")
-                .setMtu(1280)
-                .addAddress("10.111.0.2", 24)
-                .addAddress("fd11:5ee:bad:c0de::2", 64)
-                .addRoute("0.0.0.0", 0)
-                .addRoute("::", 0)
-                .addDnsServer(Mobile.DNSAddr)
-                .addDisallowedApplication(packageName)
-            b.setBlocking(false)
-            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            // tell Android which real network carries the VPN, so apps see
-            // whether it is Wi-Fi or (metered) mobile data
-            cm.activeNetwork?.let { b.setUnderlyingNetworks(arrayOf(it)) }
-            b.setMetered(false) // follows the underlying network's meteredness
-            val pfd = b.establish() ?: throw IllegalStateException("VPN permission missing")
-            tun = pfd
+            settings = Store.load(this)
+            // tunnels whose keys this phone cannot open (key store key gone): the core does
+            // not get them and their apps block (Settings.withoutLocked), the VPN still comes up
+            settings.tunnels.filter { it.locked }.takeIf { it.isNotEmpty() }?.let { l ->
+                Log.w(TAG, "locked tunnels (keys not readable on this phone), their routes block: ${l.joinToString { it.name }}")
+            }
+            conf = settings.coreJson(this)
+            pfd = establish(cm)
+        } catch (e: Exception) {
+            return startFailed(e) // Android keeps the old TUN when establish() fails, and so do we
+        }
+        val old = tun
+        tun = pfd
+        closeEngine()
+        runCatching { old?.close() }
+        try {
             runCatching { Mobile.setTimezone(java.util.TimeZone.getDefault().id) } // log times in local time
-            VpnState.engine = Mobile.start(pfd.fd.toLong(), settings.coreJson(this), CorePlatform(cm, packageManager))
+            VpnState.engine = Mobile.start(pfd.fd.toLong(), conf, CorePlatform(cm, packageManager))
             // every real network, not the default one: our own default network is this VPN,
             // so a default network callback never saw Wi-Fi <-> mobile data
             val real = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -151,18 +155,51 @@ class ShuntVpnService : VpnService() {
             Watchdog.setWanted(this, true)
             watchdog.post(pushWatchdog)
             Defense.apply(this, VpnState.engine!!, settings)
+            // changed while the old engine was still stopping: applyRules had no engine then
+            Store.load(this).let { if (it != settings) applyRules(this, it) }
             // filter lists: start with what is on disk, then refresh (also
             // without network the VPN must come up at once)
             if (Blocklists.refresh(this, settings.allFilterLists())) applyRules(this, Store.load(this))
             Defense.refreshLists(this, VpnState.engine)
         } catch (e: Exception) {
-            Log.e(TAG, "start failed", e)
-            VpnState.error.value = e.message ?: e.toString()
-            VpnState.startRequested = false
-            stopEngine()
-            notifyStatus() // shows the error; the service may end now
-            stopForeground(STOP_FOREGROUND_DETACH)
+            closeEngine()
+            startFailed(e)
         }
+    }
+
+    /** The TUN for all apps. Throws when Android gives none. */
+    private fun establish(cm: ConnectivityManager): ParcelFileDescriptor {
+        val b = Builder()
+            .setSession("The Shunt")
+            .setMtu(1280)
+            .addAddress("10.111.0.2", 24)
+            .addAddress("fd11:5ee:bad:c0de::2", 64)
+            .addRoute("0.0.0.0", 0)
+            .addRoute("::", 0)
+            .addDnsServer(Mobile.DNSAddr)
+            .addDisallowedApplication(packageName)
+        b.setBlocking(false)
+        // tell Android which real network carries the VPN, so apps see
+        // whether it is Wi-Fi or (metered) mobile data
+        cm.activeNetwork?.let { b.setUnderlyingNetworks(arrayOf(it)) }
+        b.setMetered(false) // follows the underlying network's meteredness
+        return b.establish() ?: throw IllegalStateException("VPN permission missing")
+    }
+
+    /** After a failed start: a restart that did not get as far as the new TUN leaves the old VPN running. */
+    private fun startFailed(e: Exception) {
+        Log.e(TAG, "start failed", e)
+        val why = e.message ?: e.toString()
+        VpnState.startRequested = false
+        if (VpnState.engine != null) {
+            VpnState.error.value = T("The restart failed, the VPN keeps running with the old settings: {error}", "error" to why)
+            notifyStatus()
+            return
+        }
+        VpnState.error.value = why
+        stopEngine()
+        notifyStatus() // shows the error; the service may end now
+        stopForeground(STOP_FOREGROUND_DETACH)
     }
 
     /**
@@ -243,6 +280,7 @@ class ShuntVpnService : VpnService() {
         val e = VpnState.engine
         val ov = e?.status()?.let { org.json.JSONObject(it).optJSONObject("override") }
         val text = when {
+            e == null && VpnState.startRequested -> T("Starting…") // a restart between the old and the new engine
             e == null -> VpnState.error.value?.let { T("Error: {error}", "error" to it) } ?: T("Off")
             ov?.optBoolean("panic") == true -> T("PANIC – everything blocked")
             (ov?.optLong("pass_left") ?: 0) > 0 -> T("PASS – unprotected")
@@ -297,16 +335,23 @@ class ShuntVpnService : VpnService() {
         }
     }
 
-    private fun stopEngine() {
+    /** Ends the engine and what belongs to it; the TUN stays up. */
+    private fun closeEngine() {
         watchdog.removeCallbacks(pushWatchdog)
         (netCallback as? NetWatch)?.stop()
         netCallback?.let {
-            (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it)
+            runCatching { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) }
         }
         netCallback = null
-        VpnState.engine?.stop()
+        val e = VpnState.engine
         VpnState.engine = null
+        e?.stop()
         VpnState.link = ""
+    }
+
+    /** Ends everything, the TUN too: from here on apps go out without the VPN. */
+    private fun stopEngine() {
+        closeEngine()
         VpnState.service = null
         tun?.close()
         tun = null

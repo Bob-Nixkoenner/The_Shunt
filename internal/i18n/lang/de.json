@@ -1,6 +1,7 @@
 {
  "name": "Deutsch",
  "strings": {
+  "The restart failed, the VPN keeps running with the old settings: {error}": "Der Neustart ist gescheitert, das VPN läuft mit den alten Einstellungen weiter: {error}",
   "Probing every route (api.ipify.org, api6.ipify.org + Google DNS)...": "Prüfe jeden Weg (api.ipify.org, api6.ipify.org + Google-DNS)...",
   "Asks api.ipify.org and api6.ipify.org (public IPv4 and IPv6) and Google DNS (which resolver) through every route.": "Fragt über jeden Weg api.ipify.org und api6.ipify.org (öffentliche IPv4 und IPv6) und Google-DNS (welcher Resolver).",
   "public IPv6": "öffentliche IPv6",
