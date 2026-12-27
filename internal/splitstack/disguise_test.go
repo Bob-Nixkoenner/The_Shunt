@@ -29,7 +29,8 @@ func (b countBind) Send(bufs [][]byte, ep conn.Endpoint) error {
 		if len(p) == 148 && p[0] == 1 {
 			b.ini.Add(1)
 		}
-		if len(p) == 20 {
+		// by STUN's magic cookie: a random filler packet can have 20 bytes too
+		if len(p) == 20 && string(p[4:8]) == "\x21\x12\xa4\x42" {
 			b.stun.Add(1)
 		}
 	}
