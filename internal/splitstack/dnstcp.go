@@ -14,7 +14,8 @@ import (
 	"github.com/miekg/dns"
 )
 
-// DNS over TCP to the VPN's DNS address (apps use it for long answers; an
+// DNS over TCP to the VPN's DNS address, or to any server for apps whose
+// queries are redirected (apps use it for long answers; an
 // app could also use it to get around the filter). Each query is taken out
 // of the stream and goes the same way as one over UDP (relayDNS): filter,
 // domain rules, the route's DNS servers one after the other.

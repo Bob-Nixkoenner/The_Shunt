@@ -80,6 +80,11 @@ type config struct {
 	// BlockDoH: well-known DNS-over-HTTPS endpoints get NXDOMAIN, so
 	// browsers stay on our DNS (Firefox's canary domain always does)
 	BlockDoH bool `json:"block_doh,omitempty"`
+	// DNSMode: what happens to apps that ask a DNS server of their own:
+	// "allow" (or "") or "redirect"; AppDNS: app ID -> "allow", "redirect"
+	// or "block" instead. See dnsmode.go.
+	DNSMode string            `json:"dns_mode,omitempty"`
+	AppDNS  map[string]string `json:"app_dns,omitempty"`
 	// OwnerUnknown: what a connection gets whose owner the platform cannot
 	// name (Owner returns "") and that no destination rule routes:
 	// "default" (or "") the default route, "drop" blocked (fail closed; the
@@ -145,6 +150,9 @@ func parseConfig(js string) (*config, error) {
 	case "", OwnerDefault, OwnerDrop:
 	default:
 		return nil, fmt.Errorf("owner_unknown: %q (default | drop)", c.OwnerUnknown)
+	}
+	if err := checkDNSModes(c.DNSMode, c.AppDNS); err != nil {
+		return nil, err
 	}
 	if len(c.DNSServers) > maxDNSServers {
 		return nil, fmt.Errorf("dns_servers: at most %d", maxDNSServers)
@@ -277,7 +285,9 @@ type Engine struct {
 	direct     netip.Addr // DNS of the direct route now
 	baseDef    string     // from the config, without profile
 	baseDirect netip.Addr
-	blockDoH   bool       // see config.BlockDoH
+	blockDoH   bool   // see config.BlockDoH
+	dnsDef     string // config.DNSMode
+	appDNS     map[string]string
 	ownerDrop  bool       // config.OwnerUnknown == "drop"
 	autoDirect bool       // the config names no direct DNS
 	sysDNS     netip.Addr // the network's DNS server (SetSystemDNS), invalid = none
@@ -401,7 +411,8 @@ func New(o Options, configJSON string) (*Engine, error) {
 }
 
 // SetRules swaps default route and app rules without restarting (same JSON
-// format; tunnels in it are ignored, new connections only).
+// format; tunnels in it are ignored, new connections only; DNS connections of
+// apps whose DNS mode changed are cut).
 func (e *Engine) SetRules(configJSON string) error {
 	c, err := parseConfig(configJSON)
 	if err != nil {
@@ -476,6 +487,7 @@ func (e *Engine) setRules(c *config) error {
 	e.listErrs = bad
 	e.baseDef, e.baseDirect = c.Default, netip.MustParseAddr(c.DirectDNS)
 	e.autoDirect, e.blockDoH = c.autoDirect, c.BlockDoH
+	e.dnsDef, e.appDNS = c.DNSMode, c.AppDNS
 	e.ownerDrop = c.OwnerUnknown == OwnerDrop
 	if c.autoDirect && e.sysDNS.IsValid() {
 		e.baseDirect = e.sysDNS
@@ -487,6 +499,9 @@ func (e *Engine) setRules(c *config) error {
 	e.onDemand.Store(c.OnDemand)
 	e.applyNetwork()
 	e.mu.Unlock()
+	if n := e.cut(e.dnsStale); n > 0 {
+		e.logf("DNS mode changed: %d connection(s) cut", n)
+	}
 	return nil
 }
 
