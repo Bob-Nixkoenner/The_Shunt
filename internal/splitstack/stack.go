@@ -127,7 +127,9 @@ func (e *Engine) track(f *flow, conns ...net.Conn) func() {
 	}
 	e.active[f] = conns
 	e.actMu.Unlock()
-	if e.ov.Panicking() { // panic came while this flow was still dialing: SetPanic did not see it
+	// panic came while this flow was still dialing: SetPanic did not see it
+	// (a blocked flow has no way out; it only answers DNS with REFUSED)
+	if f.route != RouteBlock && e.ov.Panicking() {
 		for _, c := range conns {
 			c.Close()
 		}
