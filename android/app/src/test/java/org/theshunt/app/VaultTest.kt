@@ -37,7 +37,7 @@ class VaultTest {
     private val tor = Tunnel("tor", "client = builtin\nbridge = obfs4 192.0.2.1:443 FINGERPRINT cert=SECRETBRIDGECERT\n", Tunnel.TOR)
 
     private fun settings() = Settings(
-        tunnels = listOf(Tunnel("wg", wgConf), ovpn, tor, Tunnel("hop", "x", Tunnel.OPENVPN, via = "wg", inbound = listOf("tcp/1716"))),
+        tunnels = listOf(Tunnel("wg", wgConf, disguise = true), ovpn, tor, Tunnel("hop", "x", Tunnel.OPENVPN, via = "wg", inbound = listOf("tcp/1716"))),
         defaultRoute = "tunnel:wg",
         apps = mapOf("a.b" to "tunnel:ovpn", "c.d" to "tunnel:hop", "e.f" to "direct"),
         networks = listOf(NetProfile("wifi", "tunnel:wg")),
@@ -102,6 +102,13 @@ class VaultTest {
         assertTrue(e is IllegalStateException)
         val s = settings()
         assertTrue(runCatching { s.toStoreJson(v) }.isFailure)
+    }
+
+    @Test
+    fun disguiseReachesTheCoreOnlyForWireGuard() {
+        assertTrue(Tunnel("a", wgConf, disguise = true).toJson().getBoolean("disguise"))
+        assertFalse(Tunnel("a", wgConf).toJson().has("disguise"))
+        assertFalse(ovpn.copy(disguise = true).toJson().has("disguise"))
     }
 
     @Test

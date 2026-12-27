@@ -172,6 +172,11 @@ function renderConfig() {
           "SOCKS5 exit ", el("input", { type: "text", size: 16, placeholder: "127.0.0.1:1080", value: t.socks || "", onchange: (e) => { t.socks = e.target.value.trim() || undefined; markDirty(); } }))),
       el("label", { class: "row muted", style: "font-size:12px;margin-top:6px", title: "Apps in this tunnel still reach printers, NAS and the router of the network you are in (private addresses only)" },
         el("input", { type: "checkbox", checked: t.allow_lan ? "" : null, onchange: (e) => { t.allow_lan = e.target.checked || undefined; markDirty(); } }), "local network direct"),
+      ...(i.type === "openvpn" || t.driver === "openvpn" || t.driver === "tailscale" ? [] : [
+        el("label", { class: "row muted", style: "font-size:12px;margin-top:6px" },
+          el("input", { type: "checkbox", checked: t.disguise ? "" : null, onchange: (e) => { t.disguise = e.target.checked || undefined; markDirty(); } }), "Disguise the WireGuard start (experimental)"),
+        el("div", { class: "muted", style: "font-size:12px;max-width:44ch" }, "Sends filler packets before connecting. Works with normal WireGuard servers. Does not help if the network blocks UDP or the port.",
+          el("span", { class: "linux-only" }, " ", T("Uses WireGuard without the kernel, can be slower.")))]),
       el("label", { class: "row muted", style: "font-size:12px;margin-top:6px", title: "Keep the tunnel but don't connect it. Apps that would use it are blocked." },
         el("input", { type: "checkbox", checked: t.disabled ? null : "", onchange: (e) => { t.disabled = !e.target.checked || undefined; markDirty(); } }), "switched on")),
       el("td", {}, dnsSel, el("div", { class: "row", style: "margin-top:6px" }, el("span", { class: "muted", style: "font-size:12px" }, "DNS filter "), filterSel(t)),
@@ -230,6 +235,12 @@ function renderConfig() {
   }) : [el("tr", {}, el("td", { class: "muted" }, "No rules – apps follow the route they were started with, everything else the default."))]));
   renderPortRules();
   if (typeof viewChanged === "function") viewChanged();
+}
+
+// fileError translates the one file error users can act on (the daemon's are English).
+function fileError(s) {
+  const m = /This file needs an AmneziaWG server \((.*)\)\. The Shunt cannot do that yet\./.exec(s);
+  return m ? T("This file needs an AmneziaWG server ({keys}). The Shunt cannot do that yet.", { keys: m[1] }) : s;
 }
 
 function renderPortRules() {
@@ -450,7 +461,7 @@ $("#t-import").addEventListener("click", async () => {
     updateImportForm();
     await reloadConfig();
     refresh();
-  } catch (e) { toast(T("Import failed: {error}", { error: e.message })); }
+  } catch (e) { toast(T("Import failed: {error}", { error: fileError(e.message) })); }
 });
 
 $("#ts-add").addEventListener("click", async () => {
