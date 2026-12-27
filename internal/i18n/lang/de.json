@@ -40,6 +40,8 @@
   "The restart failed, the VPN keeps running with the old settings: {error}": "Der Neustart ist gescheitert, das VPN läuft mit den alten Einstellungen weiter: {error}",
   "No internet: the VPN could not start, everything is blocked. Error: {error}": "Kein Internet: Das VPN konnte nicht starten, alles ist gesperrt. Fehler: {error}",
   "VPN error": "VPN-Fehler",
+  "The VPN had stopped and is starting again. Until then everything is blocked.": "Das VPN war beendet und startet neu. Bis dahin ist alles gesperrt.",
+  "The Shunt crashed several times in a row and is no longer started by itself.": "The Shunt ist mehrmals hintereinander abgestürzt und wird nicht mehr von selbst gestartet.",
   "No internet: everything is blocked": "Kein Internet: alles ist gesperrt",
   "The VPN could not start. So that nothing gets out unprotected, all apps stay offline until it runs. Fix the cause and try again, or switch the VPN off (without Android's own block, apps then go out unprotected).": "Das VPN konnte nicht starten. Damit nichts ungeschützt hinausgeht, bleiben alle Apps offline, bis es läuft. Behebe die Ursache und versuche es noch einmal, oder schalte das VPN aus (ohne die Sperre von Android gehen die Apps dann ungeschützt hinaus).",
   "Probing every route (api.ipify.org, api6.ipify.org + Google DNS)...": "Prüfe jeden Weg (api.ipify.org, api6.ipify.org + Google-DNS)...",

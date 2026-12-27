@@ -37,10 +37,11 @@ internal fun wipeStartFiles(files: java.io.File) {
     }
 }
 
-/** Runs whenever the process starts: after a crash the VPN comes back at once (see [Watchdog]). */
+/** Runs whenever the process starts: a VPN that should run comes back (see [Watchdog]; after a crash [GuardService] is faster). */
 class ShuntApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        if (getProcessName() != packageName) return GuardService.processStarted(this) // nothing of the app runs there
         I18n.init(this)
         Panic.init(this) // before any service, tile or widget asks
         wipeStartFiles(filesDir)

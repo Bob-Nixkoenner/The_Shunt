@@ -11,15 +11,15 @@ import android.net.VpnService
 import android.util.Log
 
 /**
- * Brings the VPN back after the app process died (crash in the Go core,
- * killed). Android restarts an always-on VPN only on boot and package
- * update, not after a crash: the phone then stays offline (lockdown) or
+ * The second line behind [GuardService]: brings the VPN back when the guard could not, for example
+ * because it died together with the app process. Android restarts an always-on VPN only on boot
+ * and package update, not after a crash: the phone then stays offline (lockdown) or
  * unprotected until the app is opened by hand.
  *
  * Dead man's switch: while the VPN runs, the service keeps pushing a job
  * [DELAY_MS] into the future. When the process dies, nobody pushes any more,
- * the job fires and starts the VPN again (after ~30–45 s). A process that comes back for
- * another reason (the panic tile) checks at once in [ShuntApp].
+ * the job fires and starts the VPN again (after 38–74 s in the lab: Android runs it when it
+ * suits). A process that comes back for another reason (the panic tile) checks at once in [ShuntApp].
  */
 object Watchdog {
     private const val TAG = "Shunt"
@@ -64,7 +64,7 @@ object Watchdog {
         // the dead process' status notification may still be there
         ctx.getSystemService(NotificationManager::class.java).cancel(ShuntVpnService.NOTIFY_ID)
         return try {
-            ShuntVpnService.start(ctx); true
+            ShuntVpnService.startAgain(ctx); VpnState.startRequested = true; true
         } catch (e: Exception) { // background start not allowed: the job tries again
             Log.e(TAG, "watchdog: restart failed", e)
             push(ctx)

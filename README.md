@@ -311,12 +311,19 @@ No account, no telemetry.
 - **Kill switch**: with Android's "Always-on VPN" and "Block connections without VPN" the
   app tells you when it is missing; the status bar icon shows how many tunnels work.
   Switch both on: without the block, Android itself lets a little past the VPN (DNS for a
-  moment while the VPN starts, apps whose connection was opened before it). With both on,
-  nothing of an app got past the tunnel in our tests when a tunnel was down, after a crash and
-  in three VPN restarts. After a force-stop of the app, TCP was blocked, but DNS names looked up
-  through Android's resolver went out in plain text (Android 15 emulator, 2 of 2 runs, seen with
-  `ping` under Chrome's user ID, not yet cross-checked with a real app). WG Tunnel shows the
-  same: it is Android's resolver, not the app.
+  moment while the VPN starts, apps whose connection was opened before it).
+- **What the block does not cover**: while no VPN is there (measured after a force-stop of the app),
+  Android keeps TCP and Java name lookups closed, but lookups by native code
+  (`getaddrinfo` without `AI_ADDRCONFIG`, for example `ping`) go out in plain text, all of them,
+  for as long as the VPN is away (Android 15 emulator). This is Android's behaviour and hits other
+  VPN apps too (measured with WG Tunnel). Android's *Private DNS* set to a provider kept the names
+  out of plain text, but lookups then go past The Shunt's DNS filter; how the two get along is not tested.
+- **Crash and restart**: a second small process keeps the VPN interface up when the app's process
+  dies, so everything stays blocked until the VPN runs again. In the lab (Android 15 emulator,
+  32 kills, 10 of them with Android's block, and 5 crashes in native code) it ran again after 0.4
+  to 1.5 seconds (once 4.7), and no lookup or connection got past it; none either in 25 restarts of the
+  VPN. If both processes die at once, the phone is without a VPN until Android starts one of them
+  again: 2 to 17 seconds in the lab, at worst about a minute.
 - **Tunnels on demand** (default): a WireGuard tunnel no app uses is closed after a few
   minutes and made again on the first connection, so it costs no battery while idle.
 - **DNS servers**: a query without an answer is asked of the next server; your own servers
