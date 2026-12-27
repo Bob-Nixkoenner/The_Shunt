@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Android/Windows: a crash on a network change.** Switching between Wi-Fi and mobile data while an on-demand tunnel woke up or went to sleep could end the core ("concurrent map iteration and map write"), and with it the VPN.
+
 ## v0.8.1-rc2
 
 Pre-release. Since v0.8.1-rc1:

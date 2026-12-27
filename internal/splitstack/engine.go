@@ -361,7 +361,7 @@ func New(o Options, configJSON string) (*Engine, error) {
 		var wt *wgTunnel
 		if c.OnDemand && len(t.Inbound) == 0 && onDemandEligible(t, c.Tunnels) {
 			if _, err := parseWG(t.Conf); err == nil { // a broken file is shown as an error now, not at the first use
-				e.tunnels[t.Name] = dormantTunnel(t.Name, t.Conf)
+				e.setTunnel(t.Name, dormantTunnel(t.Name, t.Conf))
 				continue
 			}
 		}
@@ -701,7 +701,9 @@ func (e *Engine) SetSystemDNS(a netip.Addr) {
 // changed (Wi-Fi <-> mobile data): sockets of the old network do not move
 // along, so tunnels would stall until the next restart.
 func (e *Engine) NetworkChanged() {
-	for _, t := range e.tunnels {
+	// the snapshot: slots are swapped meanwhile (on demand). A tunnel closed
+	// under our hands is fine, its device ignores the rebind.
+	for _, t := range e.allTunnels() {
 		if t.isOVPN() {
 			if ot := t.ovpnTunnel(); ot != nil {
 				ot.NetworkChanged()
@@ -727,14 +729,8 @@ func (e *Engine) NetworkChanged() {
 // timeout (15-30 s). Down/Up drops the keys; a new handshake follows at once
 // (keepalive) or with the first packet.
 func (e *Engine) Resumed() {
-	e.tunMu.RLock()
-	ts := make([]*wgTunnel, 0, len(e.tunnels))
-	for _, t := range e.tunnels {
-		ts = append(ts, t)
-	}
-	e.tunMu.RUnlock()
 	n := 0
-	for _, t := range ts {
+	for _, t := range e.allTunnels() {
 		if t.isOVPN() || t.isTor() || t.dev == nil {
 			continue
 		}
