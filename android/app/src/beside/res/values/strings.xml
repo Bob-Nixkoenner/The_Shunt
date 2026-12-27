@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shunt TEST</string>
+    <string name="panic_tile">TEST PANIC</string>
+    <string name="vpn_tile">TEST VPN</string>
+</resources>
