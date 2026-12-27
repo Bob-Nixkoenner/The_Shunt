@@ -154,30 +154,40 @@ func (e *Engine) watchDNS(f *flow, query []byte, tried netip.Addr, in net.Conn, 
 // askDNS sends one query to server s on the route of f and gives the answer
 // to the app; false if s did not answer in time.
 func (e *Engine) askDNS(f *flow, s netip.Addr, query []byte, id uint16, in net.Conn, pending *sync.Map) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), dnsRetryAfter)
-	defer cancel()
-	out, err := e.dialTo(ctx, f, netip.AddrPortFrom(s, 53))
-	if err != nil {
+	b, ok := e.askServer(context.Background(), f, s, query, id, dnsRetryAfter)
+	if !ok {
 		return false
 	}
+	if _, ok := pending.LoadAndDelete(id); ok {
+		in.Write(b)
+	}
+	return true
+}
+
+// askServer sends one query to server s on the route of f and returns the
+// answer; false if none came within wait or ctx ended.
+func (e *Engine) askServer(ctx context.Context, f *flow, s netip.Addr, query []byte, id uint16, wait time.Duration) ([]byte, bool) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	out, err := e.dialDNS(ctx, f, s)
+	if err != nil {
+		return nil, false
+	}
 	defer out.Close()
-	out.SetDeadline(time.Now().Add(dnsRetryAfter))
+	defer context.AfterFunc(ctx, func() { out.Close() })()
 	if _, err := out.Write(query); err != nil {
-		return false
+		return nil, false
 	}
 	buf := make([]byte, 65535)
 	for {
 		n, err := out.Read(buf)
 		if err != nil {
-			return false
+			return nil, false
 		}
 		var r dns.Msg
 		if r.Unpack(buf[:n]) != nil || r.Id != id {
 			continue
 		}
-		if _, ok := pending.LoadAndDelete(id); ok {
-			in.Write(buf[:n])
-		}
-		return true
+		return buf[:n], true
 	}
 }

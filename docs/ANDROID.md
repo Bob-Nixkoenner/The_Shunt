@@ -29,6 +29,7 @@ App C ─┘   (10.111.0.2)   │      ├─ direct: normaler Socket (Shunt ist
   1.1.1.1 *durch den Tunnel*), direct → `direct_dns`. Dahinter eine Liste (`dns_servers`,
   Standard 1.1.1.1, 8.8.8.8): antwortet der Server der Route nicht binnen 2 s, wird der nächste
   gefragt (`internal/splitstack/dnslist.go`). `ignore_tunnel_dns` lässt den der Tunnel-Datei weg.
+  Anfragen über TCP laufen genauso, auch durch den DNS-Filter (`dnstcp.go`).
 - **Tunnel bei Bedarf** (`on_demand`, `internal/splitstack/ondemand.go`): ein WireGuard-Tunnel, den
   keine App nutzt, wird nach 3 min geschlossen und bei der ersten Verbindung neu gebaut (Platzhalter
   im Tunnel-Verzeichnis, Status `idle`). Tunnel unter einem OpenVPN-`via` schlafen nie.
@@ -88,7 +89,6 @@ Go-Tests: `go test ./mobile/ ./internal/splitstack/`. Emulator-Test (Emulator l�
 
 - Test auf einem echten Handy (eigene WireGuard-Peers nötig, nicht die des Laptops).
 - DNS-Filter-Stufen pro App wie auf dem Desktop (jetzt: an/aus pro App, Listen global).
-- DNS über TCP wird umgeleitet, aber nicht gefiltert.
 - Apps mit Route `direct` per `addDisallowedApplication` ganz am VPN vorbei (spart Akku);
   braucht dann einen VPN-Neustart bei Regeländerung.
 - WLAN-Profile wie auf dem Desktop (SSID → Standard-Route).
