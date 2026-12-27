@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.8.1-rc3
+
+Pre-release. Since v0.8.1-rc2:
 
 - **Disguise the WireGuard start (experimental, all systems).** A switch per tunnel (`disguise = true`), off by default: filler packets go out before each handshake, as AmneziaWG clients send them to normal WireGuard servers (one STUN packet and 6 random ones of 10 to 50 bytes, or `Jc`/`Jmin`/`Jmax`/`I1`-`I5` of the file). Nothing changes at the server. It does not help if the network blocks UDP or the port, or looks at every packet, and it is not tested against real filters. On Linux such a tunnel runs without the kernel's WireGuard and can be slower.
 - **AmneziaWG files.** Their extra keys no longer end the import with "unknown key". Files that work with a normal server are taken; those that need an AmneziaWG server (`S1`-`S4`, changed `H1`-`H4`, `HeaderProtectionKey`, `RandomTrailers`) are refused with that reason.
