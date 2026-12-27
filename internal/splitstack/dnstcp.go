@@ -68,7 +68,7 @@ func (c *dnsStream) Close() error {
 // used: a long answer fits TCP only. One Read or Write is one message.
 func (e *Engine) dialDNS(ctx context.Context, f *flow, s netip.Addr) (net.Conn, error) {
 	if s == e.dns {
-		s = e.awakeDNSServers(f.route)[0]
+		s = e.awakeDNSServers(f)[0]
 	}
 	u := *f // dialTo notes things in the flow, and queries run side by side
 	if s == torDNS {
@@ -81,15 +81,15 @@ func (e *Engine) dialDNS(ctx context.Context, f *flow, s netip.Addr) (net.Conn, 
 	return &dnsStream{Conn: c}, nil
 }
 
-// awakeDNSServers is dnsServers after waking the route's tunnel: a sleeping
+// awakeDNSServers is flowDNS after waking the route's tunnel: a sleeping
 // one does not know its own servers.
-func (e *Engine) awakeDNSServers(route string) []netip.Addr {
-	if name, ok := strings.CutPrefix(route, tunnelPref); ok {
+func (e *Engine) awakeDNSServers(f *flow) []netip.Addr {
+	if name, ok := strings.CutPrefix(f.route, tunnelPref); ok {
 		if t := e.tunnel(name); t != nil && t.dormant {
 			e.wake(name)
 		}
 	}
-	return e.dnsServers(route)
+	return e.flowDNS(f)
 }
 
 // relayDNSTCP answers the queries of one TCP connection until the app closes
@@ -139,7 +139,7 @@ func (e *Engine) answerDNSTCP(ctx context.Context, f *flow, q *dns.Msg, query []
 	if e.resolveAsked(f, name, query, arrived, in) {
 		return
 	}
-	servers := e.awakeDNSServers(f.route)
+	servers := e.awakeDNSServers(f)
 	for i, s := range servers {
 		wait := dnsRetryAfter
 		if i == len(servers)-1 {

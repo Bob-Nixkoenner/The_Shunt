@@ -37,3 +37,12 @@ func TestRouteChangeCuts(t *testing.T) {
 	l.rules(cfg("direct", map[string]string{"other": "tunnel:work"}, map[string]any{"cidr": []string{"192.0.2.0/24"}, "route": "tunnel:home", "apps": []string{"app"}}))
 	l.stays("no change", app)
 }
+
+// Flows nobody routed (connections that came in through a tunnel) are not
+// touched by a change of the rules.
+func TestStaleNotRouted(t *testing.T) {
+	l := newRouteLab(t, `{"default":"direct"}`)
+	if l.e.stale(&flow{proto: 6}) {
+		t.Error("an unrouted flow counts as stale")
+	}
+}

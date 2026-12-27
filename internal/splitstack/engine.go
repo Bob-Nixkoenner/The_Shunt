@@ -118,6 +118,8 @@ type config struct {
 	// destination (domain, CIDR, port), before the app rules. See rules.go.
 	Networks []networkConf `json:"networks"`
 	Rules    []ruleConf    `json:"rules"`
+	// Pauses: tunnels that are not needed in some Wi-Fi networks, see pause.go.
+	Pauses []pauseConf `json:"pause,omitempty"`
 
 	// OpenVPN: the openvpn program (Android build, android/build-openvpn.sh)
 	// and a private folder for its files. Empty: no OpenVPN tunnels.
@@ -218,6 +220,9 @@ func parseConfig(js string) (*config, error) {
 	if _, err := compileRules(c.Rules, check); err != nil {
 		return nil, err
 	}
+	if _, err := compilePauses(c); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -242,6 +247,10 @@ type Options struct {
 	// DialDirect opens sockets of the direct route and DNS lookups of
 	// WireGuard endpoints; they must not go back into the TUN. nil: net.Dialer.
 	DialDirect func(ctx context.Context, network, addr string) (net.Conn, error)
+	// DialOn is DialDirect on a socket that can only use one network (its
+	// NetInfo.ID) and fails when the device has left it. nil: tunnels never
+	// pause (pause.go).
+	DialOn func(ctx context.Context, net int64, network, addr string) (net.Conn, error)
 	// NewBind makes the UDP socket of a WireGuard tunnel. nil: conn.NewDefaultBind.
 	NewBind func() conn.Bind
 	// HealthEvery is how often tunnels in use are checked (internal/health).
@@ -299,11 +308,23 @@ type Engine struct {
 	link, ssid      string // current network (SetNetwork)
 	gwMAC           string // MAC of its default gateway, "" = unknown
 	netName         string // matching profile, "" = none
-	domains         domainAddrs
-	filter          *blocklist.Filter // the one in force: baseFilter or the network's (applyNetwork)
-	baseFilter      *blocklist.Filter
-	listErrs        listErrors // lists of the config that could not be read
-	unfiltered      map[string]bool
+	netID           int64  // NetInfo.ID and .BSSID
+	bssid           string
+	netLost         bool // NetworkLost, until the next SetNetworkInfo
+	// paused tunnels (pause.go)
+	pauses     []*pauseRule
+	paused     map[string]pauseTrust
+	pauseState map[string]pauseStatus
+	proven     map[string]bool // tunnel + "\x00" + access point: checked on this connection to the Wi-Fi
+	pauseGen   int             // counts networks and rule sets: a check of an old one counts for nothing
+	pauseEnd   bool
+	stopPause  context.CancelFunc
+	pauseWG    sync.WaitGroup
+	domains    domainAddrs
+	filter     *blocklist.Filter // the one in force: baseFilter or the network's (applyNetwork)
+	baseFilter *blocklist.Filter
+	listErrs   listErrors // lists of the config that could not be read
+	unfiltered map[string]bool
 	// extFilter/extLevel: a filter kept up to date by the platform
 	// (SetFilter), used while the config names no blocklists itself.
 	extFilter  *blocklist.Filter
@@ -348,6 +369,10 @@ func New(o Options, configJSON string) (*Engine, error) {
 	}
 	if o.NewBind == nil {
 		o.NewBind = conn.NewDefaultBind
+	}
+	if o.DialOn != nil { // tunnels can pause: their server is asked for a proof (pause.go)
+		newBind := o.NewBind
+		o.NewBind = func() conn.Bind { return &gateBind{Bind: newBind()} }
 	}
 	e := &Engine{o: o, tunnels: map[string]*wgTunnel{}, retryKick: make(chan struct{}, 1), mtu: c.MTU, dns: netip.MustParseAddr(DNSAddr), ovpnExe: c.OpenVPN, workDir: c.WorkDir, torExe: c.TorExe, ptExe: c.PTExe}
 	book, err := stats.Open(c.StatsPath)
@@ -425,6 +450,9 @@ func (e *Engine) SetRules(configJSON string) error {
 	for _, r := range c.Rules {
 		routes = append(routes, r.Route)
 	}
+	for _, p := range c.Pauses {
+		routes = append(routes, tunnelPref+p.Tunnel)
+	}
 	for _, r := range routes {
 		if n, ok := strings.CutPrefix(r, tunnelPref); ok && e.tunnel(n) == nil {
 			return fmt.Errorf("tunnel %q is not running, restart the VPN", n)
@@ -475,6 +503,10 @@ func (e *Engine) setRules(c *config) error {
 	if err != nil {
 		return err
 	}
+	pauses, err := compilePauses(c)
+	if err != nil {
+		return err
+	}
 	for _, b := range bad {
 		if b.Old {
 			e.logf("DNS filter: list %s cannot be read, its names from before stay in force: %s", b.Name, b.Error)
@@ -498,6 +530,10 @@ func (e *Engine) setRules(c *config) error {
 	}
 	e.onDemand.Store(c.OnDemand)
 	e.applyNetwork()
+	if !samePauses(e.pauses, pauses) {
+		e.pauses, e.proven = pauses, nil
+		e.startPauses(true)
+	}
 	e.mu.Unlock()
 	if n := e.cut(e.stale); n > 0 {
 		e.logf("rules changed: %d connection(s) cut", n)
@@ -718,10 +754,9 @@ func (e *Engine) SetSystemDNS(a netip.Addr) {
 			e.baseDirect = a
 		}
 	}
-	link, ssid, mac := e.link, e.ssid, e.gwMAC
 	e.mu.Unlock()
 	e.logf("network DNS %s", a)
-	e.SetNetworkMAC(link, ssid, mac) // applies it, cuts direct DNS flows of the old server
+	e.setNetwork(nil) // applies it, cuts direct DNS flows of the old server
 }
 
 // NetworkChanged re-opens the WireGuard sockets after the physical network
@@ -827,6 +862,7 @@ func (e *Engine) ResetStats() error { return e.book.Reset() }
 // Stop ends everything; the Engine cannot be started again.
 func (e *Engine) Stop() {
 	e.stop.Do(func() {
+		e.endPauses()
 		if e.stopHealth != nil {
 			e.stopHealth()
 			<-e.healthDone
@@ -899,6 +935,7 @@ type tunnelStatus struct {
 	RX        int64              `json:"rx"`
 	TX        int64              `json:"tx"`
 	Health    health.Report      `json:"health"`
+	Pause     *pauseStatus       `json:"pause,omitempty"` // tunnels with a pause rule (pause.go)
 }
 
 type status struct {
@@ -934,6 +971,11 @@ func (e *Engine) Status() string {
 	sort.Slice(st.Tunnels, func(i, j int) bool { return st.Tunnels[i].Name < st.Tunnels[j].Name }) // map order: cards would jump
 	e.mu.RLock()
 	st.Network, st.Default, st.FilterErrors = e.netName, e.def, e.listErrs
+	for i := range st.Tunnels {
+		if p, ok := e.pauseState[st.Tunnels[i].Name]; ok {
+			st.Tunnels[i].Pause = &p
+		}
+	}
 	for i := len(e.recent) - 1; i >= 0; i-- {
 		st.DNSRecent = append(st.DNSRecent, e.recent[i])
 	}

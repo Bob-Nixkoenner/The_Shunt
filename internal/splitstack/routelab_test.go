@@ -29,10 +29,11 @@ type routeLab struct {
 	e    *Engine
 	apps *netstack.Net
 
-	mu  sync.Mutex
-	app string
-	out []string          // dialled past the tunnels: "tcp 192.0.2.1:80"
-	lan map[string]string // address (192.168.178.2:51820) -> where it really is, on the network now
+	mu   sync.Mutex
+	app  string
+	out  []string          // dialled past the tunnels: "tcp 192.0.2.1:80", bound to network 7: "net7 tcp …"
+	lan  map[string]string // address (192.168.178.2:51820) -> where it really is, on the network now
+	gone map[int64]bool    // networks the phone has left: their sockets fail
 }
 
 // labServer is a WireGuard server with a machine behind it (192.168.178.20
@@ -102,7 +103,7 @@ func greet(l net.Listener, tag string) {
 
 func newRouteLab(t *testing.T, cfg string) *routeLab {
 	t.Helper()
-	l := &routeLab{t: t, app: "app", lan: map[string]string{}}
+	l := &routeLab{t: t, app: "app", lan: map[string]string{}, gone: map[int64]bool{}}
 	tl, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -117,11 +118,19 @@ func newRouteLab(t *testing.T, cfg string) *routeLab {
 	link, stop := TunLink(appDev, 1280)
 	t.Cleanup(func() { appDev.Close(); stop(); tl.Close(); pc.Close() })
 	l.apps = apps
-	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+	dial := func(ctx context.Context, id int64, network, addr string) (net.Conn, error) {
 		l.mu.Lock()
+		if l.gone[id] {
+			l.mu.Unlock()
+			return nil, errors.New("network is gone")
+		}
 		to, known := l.lan[addr]
 		if !known {
-			l.out = append(l.out, network+" "+addr)
+			what := network + " " + addr
+			if id != 0 {
+				what = fmt.Sprintf("net%d %s", id, what)
+			}
+			l.out = append(l.out, what)
 			to = tl.Addr().String()
 			if network == "udp" {
 				to = pc.LocalAddr().String()
@@ -131,8 +140,9 @@ func newRouteLab(t *testing.T, cfg string) *routeLab {
 		var d net.Dialer
 		return d.DialContext(ctx, network, to)
 	}
-	o := Options{Link: link, HealthEvery: time.Hour, DialDirect: dial,
-		Owner: func(int, netip.AddrPort, netip.AddrPort) string { l.mu.Lock(); defer l.mu.Unlock(); return l.app }}
+	o := Options{Link: link, HealthEvery: time.Hour, DialOn: dial,
+		DialDirect: func(ctx context.Context, network, addr string) (net.Conn, error) { return dial(ctx, 0, network, addr) },
+		Owner:      func(int, netip.AddrPort, netip.AddrPort) string { l.mu.Lock(); defer l.mu.Unlock(); return l.app }}
 	l.e, err = New(o, cfg)
 	if err != nil {
 		t.Fatal(err)

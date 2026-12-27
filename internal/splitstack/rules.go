@@ -291,7 +291,7 @@ func (e *Engine) blockedApp(f *flow, r *rule) bool {
 		route = e.def
 	}
 	kind, link := strings.CutPrefix(route, linkPref)
-	return route == RouteBlock || (link && kind != e.link)
+	return route == RouteBlock || (link && (kind != e.link || e.netLost))
 }
 
 // matchNetwork returns the first profile for link/ssid, or nil.
@@ -335,19 +335,42 @@ func (e *Engine) SetNetwork(link, ssid string) string {
 // SetNetworkMAC is SetNetwork with the MAC address of the default gateway
 // ("" if unknown), for profiles with gateway_mac.
 func (e *Engine) SetNetworkMAC(link, ssid, mac string) string {
+	return e.SetNetworkInfo(NetInfo{Link: link, SSID: ssid, GatewayMAC: mac})
+}
+
+// SetNetworkInfo is SetNetwork with all that is known about the network. In a
+// new one no tunnel is paused until its check is through (pause.go).
+func (e *Engine) SetNetworkInfo(n NetInfo) string { return e.setNetwork(&n) }
+
+// setNetwork applies the network's profile; nil: the network is the same as
+// before, only its DNS server may have changed.
+func (e *Engine) setNetwork(ni *NetInfo) string {
 	e.mu.Lock()
 	oldDef, oldDirect, oldLink := e.def, e.direct, e.link
-	e.link, e.ssid, e.gwMAC = link, ssid, mac
+	if ni != nil {
+		same := !e.netLost && ni.ID == e.netID && ni.Link == e.link && ni.SSID == e.ssid // but for the access point
+		if !same {
+			e.proven = nil
+		}
+		moved := ni.BSSID != e.bssid
+		e.netLost = false
+		e.link, e.ssid, e.gwMAC, e.netID, e.bssid = ni.Link, ni.SSID, ni.GatewayMAC, ni.ID, ni.BSSID
+		if same && moved {
+			e.keepTrust(ni.BSSID)
+		}
+		if !same || moved {
+			e.startPauses(!same)
+		}
+	}
+	link, ssid := e.link, e.ssid
 	name := e.applyNetwork()
 	newDef, newDirect := e.def, e.direct
 	e.mu.Unlock()
-	n := 0
-	if newDef != oldDef || newDirect != oldDirect || link != oldLink {
-		n = e.cut(func(f *flow) bool {
-			return e.stale(f) || (f.byDefault && newDef != oldDef) || (f.isDNS(e) && f.route == RouteDirect && newDirect != oldDirect) ||
-				(f.viaLink != "" && link != oldLink)
-		})
-	}
+	n := e.cut(func(f *flow) bool {
+		return e.stale(f) || (f.byDefault && newDef != oldDef) || (f.isDNS(e) && f.route == RouteDirect && newDirect != oldDirect) ||
+			(f.viaLink != "" && link != oldLink)
+	})
+	e.afterPause()
 	e.kickRetry() // the first network after an offline start comes without NetworkChanged; the DNS server may be new too
 	e.logf("network %s %q: profile %q, %d connection(s) cut", link, ssid, name, n)
 	return name

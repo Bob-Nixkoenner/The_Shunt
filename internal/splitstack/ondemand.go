@@ -107,7 +107,7 @@ func (e *Engine) wake(name string) *wgTunnel {
 // wakeAll makes every sleeping tunnel (on demand was turned off).
 func (e *Engine) wakeAll() {
 	for _, t := range e.allTunnels() {
-		if t.dormant {
+		if t.dormant && !e.isPaused(t.name) {
 			e.wake(t.name)
 		}
 	}
@@ -134,14 +134,17 @@ func (e *Engine) touch(route string) {
 	}
 }
 
-// sleepIdle closes the tunnels nobody used for idleAfter (health loop), or
-// wakes all of them when on demand is off.
+// sleepIdle closes the tunnels nobody used for idleAfter (health loop). When
+// on demand is off it wakes all of them, and only paused ones may sleep.
 func (e *Engine) sleepIdle(now time.Time) {
-	if !e.onDemand.Load() {
+	onDemand := e.onDemand.Load()
+	if !onDemand {
 		e.wakeAll()
-		return
 	}
 	for _, t := range e.allTunnels() {
+		if !onDemand && !e.isPaused(t.name) {
+			continue
+		}
 		if !t.lazy || t.dormant || t.dev == nil {
 			continue
 		}
