@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/Bob-Nixkoenner/the_shunt/internal/health"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/ovpndroid"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/wgconf"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // wgTunnel is one tunnel with its own userspace netstack: WireGuard

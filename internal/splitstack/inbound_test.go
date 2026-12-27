@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/wgconf"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // pipeTUNs joins two netstack devices like a wire.

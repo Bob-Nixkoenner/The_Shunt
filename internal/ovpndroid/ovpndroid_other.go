@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/netip"
 
-	"golang.zx2c4.com/wireguard/tun/netstack"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 )
 
 // Options for Start (see ovpndroid.go; Android and Linux only).

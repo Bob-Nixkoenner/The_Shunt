@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 

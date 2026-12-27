@@ -7,8 +7,8 @@ import (
 	"net/netip"
 	"sync"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"golang.zx2c4.com/wireguard/conn"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 )
 
