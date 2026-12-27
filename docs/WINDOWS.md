@@ -106,6 +106,10 @@ affected). A real fix needs a code-signing certificate for the release files.
 
 `via` on a Tor tunnel (Tor behind WireGuard) does **not** work on Windows yet: tor.exe cannot be put behind another tunnel there, and going out direct would show the foreign network Tor instead of the tunnel. Such a Tor tunnel is not started and stays down (log, warnings and `shunt check`: "via not supported on Windows"); apps on its route are blocked. Remove `via` or use Linux, where tor runs in the cgroup of the `via` route.
 
+## Disguised WireGuard start (experimental)
+
+`disguise = true` per tunnel (Configure → Tunnels) sends filler packets before each WireGuard handshake; see the README. The filler leaves through the tunnel's own socket, which stays pinned to the physical interface. Checked with unit tests and cross builds only, not yet on a Windows machine.
+
 ## Inbound protection and clock check
 
 `[inbound] enabled = true` blocks new connections from the network to this PC (Windows Filtering Platform, a sublayer above Windows Firewall, so allow rules of installers do not open anything; the decoy ports of the defense are let in to the service only, see DEFENSE.md). Per network profile: `inbound = "closed"` (default), `"lan"` (ports from `[inbound] allow`, e.g. `tcp/1716`, only from private addresses) or `"open"` (no filtering). Answers to your own connections, DHCP, router discovery and loopback always work; nothing comes in through the tunnel. The filters are not persistent across a reboot of the filtering service, and are removed when the service stops cleanly. `[daemon] clock_check = true` (off by default) asks a few web servers for the time through the default route every 10 minutes and warns when the clock is off by more than 90 seconds.
