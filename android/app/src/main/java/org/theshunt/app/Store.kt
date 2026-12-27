@@ -118,6 +118,9 @@ data class Settings(
     val filterLists: List<String> = Blocklists.DEFAULT,
     /** Apps (package names) whose DNS is not filtered. */
     val unfiltered: Set<String> = emptySet(),
+    /** Apps that ask a DNS server of their own: "allow" or "redirect" (DnsMode.GLOBAL); [appDns]: package name to DnsMode.APP instead. */
+    val dnsMode: String = DnsMode.ALLOW,
+    val appDns: Map<String, String> = emptyMap(),
     /** Tunnels nobody uses are closed (battery) and made again on the first connection. */
     val onDemand: Boolean = true,
     /** DNS servers asked after the route's own one when that does not answer. */
@@ -219,6 +222,8 @@ data class Settings(
         put("direct_dns", directDns)
         put("filter_lists", JSONArray(filterLists))
         put("unfiltered_apps", JSONArray(unfiltered.toList()))
+        put("dns_mode", dnsMode)
+        put("app_dns", JSONObject(appDns)) // by package name; the core gets UIDs, see coreJson
         put("on_demand", onDemand)
         put("dns_servers", JSONArray(dnsServers))
         put("ignore_tunnel_dns", ignoreTunnelDns)
@@ -246,6 +251,7 @@ data class Settings(
         }
         val uids = JSONObject()
         for ((pkg, route) in apps) uid(pkg)?.let { uids.put(it.toString(), route) }
+        val dns = JSONObject(DnsMode.byUid(appDns, ::uid))
         val lists = listsJson(ctx, filterLists)
         val tor = tunnels.firstOrNull { it.isTor }
         if (torAll && tor != null) {
@@ -254,6 +260,7 @@ data class Settings(
             for (k in uids.keys().asSequence().toList()) uids.put(k, route)
             return toJson().put("default", route).put("networks", JSONArray())
                 .put("apps", uids)
+                .put("app_dns", dns)
                 .put("blocklists", lists)
                 .put("unfiltered", JSONArray(unfiltered.mapNotNull { uid(it)?.toString() }))
                 .put("stats_path", java.io.File(ctx.filesDir, "stats.json").path)
@@ -265,6 +272,7 @@ data class Settings(
         return toJson()
             .put("networks", coreNetworks(ctx))
             .put("apps", uids)
+            .put("app_dns", dns)
             .put("blocklists", lists)
             .put("unfiltered", JSONArray(unfiltered.mapNotNull { uid(it)?.toString() }))
             .put("stats_path", java.io.File(ctx.filesDir, "stats.json").path)
@@ -333,6 +341,9 @@ data class Settings(
                 directDns = o.optString("direct_dns", "1.1.1.1"),
                 filterLists = strings("filter_lists")?.filter { Blocklists.known(it) } ?: Blocklists.DEFAULT,
                 unfiltered = strings("unfiltered_apps")?.toSet() ?: emptySet(),
+                // unknown values (a newer version's) are dropped: the core refuses them, and the VPN would not start
+                dnsMode = o.optString("dns_mode").takeIf { it in DnsMode.GLOBAL } ?: DnsMode.ALLOW,
+                appDns = o.optJSONObject("app_dns")?.let { u -> u.keys().asSequence().associateWith { u.optString(it) }.filterValues { it in DnsMode.APP } } ?: emptyMap(),
                 onDemand = o.optBoolean("on_demand", true),
                 dnsServers = strings("dns_servers")?.filter { isDnsAddress(it) } ?: DEFAULT_DNS,
                 ignoreTunnelDns = o.optBoolean("ignore_tunnel_dns", false),

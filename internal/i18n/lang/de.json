@@ -1996,6 +1996,26 @@
   "The tile is already there.": "Die Kachel ist schon da.",
   "The tile was not added. You can add it yourself: open the quick settings, tap the pencil and drag “Shunt VPN” up.": "Die Kachel wurde nicht hinzugefügt. Du kannst sie selbst hinzufügen: Schnelleinstellungen öffnen, auf den Stift tippen und „Shunt VPN“ nach oben ziehen.",
   "direct (no tunnel)": "direkt (ohne Tunnel)",
-  "local network": "lokales Netz"
+  "local network": "lokales Netz",
+  "Own DNS: allowed": "Eigenes DNS: erlaubt",
+  "Own DNS: redirected": "Eigenes DNS: umgeleitet",
+  "DNS: blocked": "DNS: geblockt",
+  "Own DNS: as for all apps": "Eigenes DNS: wie bei allen Apps",
+  "DNS of {app}": "DNS von {app}",
+  "Some apps ask a DNS server of their own (for example 8.8.8.8) and so get past the DNS filter.": "Manche Apps fragen einen eigenen DNS-Server (zum Beispiel 8.8.8.8) und kommen so am DNS-Filter vorbei.",
+  "As for all apps": "Wie bei allen Apps",
+  "Now: redirect.": "Zurzeit: umleiten.",
+  "Now: allow.": "Zurzeit: erlauben.",
+  "The app may ask its own DNS server; the DNS filter does not see those names.": "Die App darf ihren eigenen DNS-Server fragen; der DNS-Filter sieht diese Namen nicht.",
+  "Redirect": "Umleiten",
+  "Whatever DNS server the app asks, The Shunt answers, with the app's route and the DNS filter.": "Egal welchen DNS-Server die App fragt: The Shunt antwortet, über den Weg der App und mit DNS-Filter.",
+  "The app gets no DNS at all and can only reach addresses it already knows; its route stays.": "Die App bekommt gar kein DNS und erreicht nur noch Adressen, die sie schon kennt; ihr Weg bleibt.",
+  "Redirect and Block also refuse encrypted DNS (port 853 and known DNS servers). Apps that hide DNS in ordinary HTTPS are caught only for known providers.": "Umleiten und Blocken weisen auch verschlüsseltes DNS ab (Port 853 und bekannte DNS-Server). Apps, die DNS in normalem HTTPS verstecken, werden nur bei bekannten Anbietern erwischt.",
+  "On Android 10 the system asks for the apps: a choice per app then only counts for apps that ask a DNS server themselves.": "Unter Android 10 fragt das System für die Apps: Die Wahl pro App gilt dort nur für Apps, die selbst einen DNS-Server fragen.",
+  "Apps with their own DNS server": "Apps mit eigenem DNS-Server",
+  "Redirect them to The Shunt's DNS": "Zum DNS von The Shunt umleiten",
+  "Some apps ask a DNS server of their own (for example 8.8.8.8) and so get past the DNS filter. Redirected, they get the answer of their route's DNS, filtered. This also catches a DNS server in your own network that an app asks directly.": "Manche Apps fragen einen eigenen DNS-Server (zum Beispiel 8.8.8.8) und kommen so am DNS-Filter vorbei. Umgeleitet bekommen sie die Antwort vom DNS ihres Weges, gefiltert. Das trifft auch einen DNS-Server im eigenen Netz, den eine App direkt fragt.",
+  "Single apps may stop working, for example company apps. Give those \"Allow\" on the Apps tab, below the app's name.": "Einzelne Apps können danach nicht mehr gehen, zum Beispiel Firmen-Apps. Stelle sie im Reiter Apps unter dem App-Namen auf „Erlauben“.",
+  "Android's Private DNS is set to a provider. Redirect refuses that connection, so no app finds a server any more: set Private DNS to \"Off\".": "Androids Privates DNS ist auf einen Anbieter gestellt. Umleiten weist diese Verbindung ab, dann findet keine App mehr einen Server: Stelle Privates DNS auf „Aus“."
  }
 }

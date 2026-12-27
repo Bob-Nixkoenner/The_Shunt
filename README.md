@@ -310,6 +310,9 @@ No account, no telemetry.
   minutes and made again on the first connection, so it costs no battery while idle.
 - **DNS servers**: a query without an answer is asked of the next server; your own servers
   can be added, and the DNS lines of the tunnels can be ignored.
+- **Apps with their own DNS server** (a built-in 8.8.8.8): allowed by default; per app or for all
+  apps they can be redirected to The Shunt's DNS and filter, or an app gets no DNS at all. DNS
+  hidden in ordinary HTTPS is only caught for known providers.
 - **Tor** built in (GitHub APK and Play build; the F-Droid build uses Orbot), with bridges.
 - **Levels** Simple, Pro and Max Security; from Pro on, *Known Wi-Fi networks* (Apps tab) give a
   Wi-Fi its own route and DNS filter; only a hash of the name is stored, reading the name needs the

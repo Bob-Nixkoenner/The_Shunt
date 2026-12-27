@@ -824,6 +824,7 @@ private fun PowerAndDnsSections(settings: Settings, update: (Settings) -> Unit, 
         val missing = Settings.DEFAULT_DNS.filter { it !in settings.dnsServers }
         if (missing.isNotEmpty()) ShuntLink("Add 1.1.1.1 and 8.8.8.8 again", { update(settings.copy(dnsServers = settings.dnsServers + missing)) })
     }
+    ForeignDnsSection(settings, update)
 }
 
 internal class AppEntry(val pkg: String, val label: String, val info: ApplicationInfo, val system: Boolean)
@@ -919,6 +920,7 @@ private fun AppsScreen(settings: Settings, update: (Settings) -> Unit) {
                         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                             Text(a.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = c.text)
                             Text(a.pkg, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = Mono, fontSize = 11.5.sp, color = c.muted)
+                            if (route != "block") AppDnsChoice(a.label, a.pkg, settings, update) // blocked: no DNS either
                         }
                         if (!big) controls()
                     }

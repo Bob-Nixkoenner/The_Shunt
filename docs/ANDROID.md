@@ -30,6 +30,8 @@ App C ─┘   (10.111.0.2)   │      ├─ direct: normaler Socket (Shunt ist
   Standard 1.1.1.1, 8.8.8.8): antwortet der Server der Route nicht binnen 2 s, wird der nächste
   gefragt (`internal/splitstack/dnslist.go`). `ignore_tunnel_dns` lässt den der Tunnel-Datei weg.
   Anfragen über TCP laufen genauso, auch durch den DNS-Filter (`dnstcp.go`).
+- **Apps mit eigenem DNS-Server** (`app_dns` pro App, `dns_mode` für alle, `internal/splitstack/dnsmode.go`),
+  Einzelheiten [unten](#apps-mit-eigenem-dns-server).
 - **Tunnel bei Bedarf** (`on_demand`, `internal/splitstack/ondemand.go`): ein WireGuard-Tunnel, den
   keine App nutzt, wird nach 3 min geschlossen und bei der ersten Verbindung neu gebaut (Platzhalter
   im Tunnel-Verzeichnis, Status `idle`). Tunnel unter einem OpenVPN-`via` schlafen nie.
@@ -56,7 +58,7 @@ API zwischen Kotlin und Go (gomobile, Java-Paket `org.theshunt.mobile`):
 - `Platform`: `ownerUid(proto, srcIP, srcPort, dstIP, dstPort)`, `log(msg)`
 
 Config-JSON: `{"tunnels":[{"name":"laptop","conf":"<wg-quick>"}], "default":"tunnel:laptop",
-"apps":{"10123":"direct"}, "direct_dns":"1.1.1.1"}` – die App speichert Paketnamen und setzt
+"apps":{"10123":"direct"}, "app_dns":{"10123":"redirect"}, "direct_dns":"1.1.1.1"}` – die App speichert Paketnamen und setzt
 beim Start die UIDs ein.
 
 ## Bauen
@@ -84,6 +86,25 @@ Go-Tests: `go test ./mobile/ ./internal/splitstack/`. Emulator-Test (Emulator l�
 - **Tunnelschlüssel im Keystore:** Konfig, Benutzer und Passwort jedes Tunnels liegen in `settings.json` mit einem AES-GCM-Schlüssel aus dem Android Keystore versiegelt (`Vault.kt`, StrongBox wenn vorhanden). Alte Klartext-Dateien werden beim ersten Start umgestellt. Fehlt der Schlüssel (andere Hardware, Kopie zurückgespielt), ist der Tunnel „gesperrt“: seine Routen blockieren, löschen und neu importieren. Test auf echtem Keystore: `./gradlew connectedPlayDebugAndroidTest` (überschreibt `settings.json`, nur auf Testgerät/Emulator; noch nicht gelaufen, Auftrag für den Desktop).
 - **Startdateien von openvpn/Tor:** `tunnel.ovpn` (mit Schlüsseln) und `torrc` (mit Brücken) liegen nur während des Starts im App-Ordner und werden danach überschrieben und gelöscht; Reste nach Absturz räumen App-Start, VPN-Start und VPN-Stopp weg (`internal/secfile`, `splitstack.CleanWorkDir`).
 - **Erster Tunnel:** Bei einer frischen Installation ist der Standardweg `block`. Der erste importierte Tunnel wird automatisch Standardweg, sonst hätte keine App Internet.
+
+## Apps mit eigenem DNS-Server
+
+Manche Apps fragen fest eingebaute Server (8.8.8.8) statt `10.111.0.53` und kommen so am DNS der Route und am Filter vorbei. Pro App (Reiter Apps, unter dem App-Namen, ab Profi) oder für alle (Reiter Tunnel; die Wahl pro App geht vor):
+
+| Wahl | Port 53, UDP und TCP | Port 853, bekannte DNS-Server auf 443 |
+|---|---|---|
+| `allow` (Standard) | geht zum Server der App, auf dem Weg der App | wie jede Verbindung |
+| `redirect` | jede Zieladresse wird beantwortet wie eine Anfrage an `10.111.0.53`: Weg der App, Filter, Domain-Regeln, nächster Server, Statistik, „Zuletzt blockiert“. Die Antwort trägt die Adresse, die die App gefragt hat | abgewiesen |
+| `block` (nur pro App) | auch `10.111.0.53`: UDP sofort REFUSED, TCP sofort RST | abgewiesen |
+
+- **Warum REFUSED:** NXDOMAIN hieße „den Namen gibt es nicht“ und könnte gemerkt werden; REFUSED sagt nur „hier nicht“. Abgewiesen heißt bei TCP RST; bei UDP (QUIC, DoQ) werden die Pakete verworfen, die App merkt es erst nach ihrer eigenen Wartezeit.
+- **Port 443** wird nur bei Adressen abgewiesen, die nichts als DNS anbieten (Google, Cloudflare 1.1.1.x, Quad9, AdGuard, OpenDNS; Liste in `internal/doh/servers.go`). DoH auf geteilten Adressen (z. B. `cloudflare-dns.com` im CDN) sperrt nur der Name (`block_doh`), sonst gingen normale Webseiten kaputt. Unbekannte Anbieter und DNS auf anderen Ports gehen durch.
+- **DNS im eigenen Netz:** `redirect` trifft auch Anfragen direkt an Router oder Pi-hole (192.168.x.x). Soll deren Filter gelten, den Server als DNS der Route eintragen oder die App auf `allow` stellen. Adress- und Port-Regeln gelten für umgeleitete Anfragen nicht (wie bei jeder DNS-Anfrage), nur Domain-Regeln.
+- **Vorrang:** Panik und Weg `block` gehen vor; „alles durchlassen“ hebt die Wahl auf, was dabei aufging, wird am Ende gekappt. Über Tor löst Tor die Namen auf. Eine geänderte Wahl kappt die offenen DNS-Verbindungen der App, andere nicht.
+- **Android 10:** Dort fragt der System-Resolver unter seiner eigenen UID. Die Wahl pro App gilt nur für Apps, die selbst einen Server fragen; `block` sperrt dort nicht, was die App über das System auflöst. Ab Android 11 kommen diese Anfragen unter der UID der App.
+- **Privates DNS mit Anbieter** (Android-Einstellung) und `redirect` für alle vertragen sich nicht: Android besteht auf Port 853, dann löst kein Name mehr auf. Die App warnt.
+- **UIDs:** Teilen sich Apps eine UID, gilt die strengste Wahl. Apps im Arbeitsprofil haben eigene UIDs und werden in der Shunt-App des Arbeitsprofils eingestellt. Unbekannter Besitzer: die Wahl für alle.
+- **Noch zu messen (Emulator):** ob Androids gemeinsamer DNS-Zwischenspeicher einer App mit `block` Namen liefert, die eine andere App gerade aufgelöst hat (dann sieht unser Kern die Anfrage nie).
 
 ## Offen / nächste Schritte
 

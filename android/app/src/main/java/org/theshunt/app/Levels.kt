@@ -52,7 +52,9 @@ object Levels {
         "apps.netprofiles" to PRO,
         // known Wi-Fi networks (only a hash of the name) with their own default route; Opsec adds the class per Wi-Fi
         "wifi.list" to PRO,
-        // DNS servers asked after the tunnel's own
+        // DNS of one app that asks a server of its own (shown while set)
+        "apps.dns" to PRO,
+        // DNS servers asked after the tunnel's own, apps with their own DNS server
         "dns.servers" to PRO,
         // DNS filter: own lists by URL, the last blocked names, names that are never blocked
         "filter.custom" to PRO,
