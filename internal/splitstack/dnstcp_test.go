@@ -124,7 +124,7 @@ func TestDNSOverTCPIsFiltered(t *testing.T) {
 	if _, n, recent := dnsStatus(e); n != 1 || strings.Join(recent, ",") != "app ads.test" {
 		t.Errorf("dns_blocked %d, recent %q", n, recent)
 	}
-	if r, _ := e.ruleRoute("app", 6, netip.MustParseAddrPort("192.0.2.2:443")); r != "tunnel:work" {
+	if r, _ := e.routeFor(&flow{app: "app", proto: 6, dst: netip.MustParseAddrPort("192.0.2.2:443")}, false); r != "tunnel:work" {
 		t.Errorf("domain rule address not learned over TCP: %q", r)
 	}
 	app = "free"

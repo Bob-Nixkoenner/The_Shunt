@@ -217,7 +217,7 @@ func TestReloadKeepsBrokenList(t *testing.T) {
 	write("<html>captive portal</html>\n")
 	reload(`"game":"block"`)
 	check("broken list", "ads.example.com.", "ads")
-	if r, _ := e.routeFor("game", "", 6, netip.MustParseAddrPort("192.0.2.1:443"), false); r != RouteBlock {
+	if r, _ := e.routeFor(&flow{app: "game", proto: 6, dst: netip.MustParseAddrPort("192.0.2.1:443")}, false); r != RouteBlock {
 		t.Errorf("the rule of the same reload is not in force: %s", r)
 	}
 	if len(e.listErrs) != 1 || !e.listErrs[0].Old {

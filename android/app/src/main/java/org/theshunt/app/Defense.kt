@@ -81,6 +81,16 @@ object Defense {
         return raw.removeSurrounding("\"").takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: ""
     }
 
+    /** The id of the current access point (a hash of its address, like [wifiId]); "" = Android does not say. */
+    fun currentAp(ctx: Context): String {
+        if (!canReadSsid(ctx)) return ""
+        val wm = ctx.applicationContext.getSystemService(WifiManager::class.java) ?: return ""
+        @Suppress("DEPRECATION") val mac = runCatching { wm.connectionInfo?.bssid }.getOrNull() ?: return ""
+        return if (mac.isEmpty() || mac == "02:00:00:00:00:00" || mac == "00:00:00:00:00:00") "" else apId(mac)
+    }
+
+    fun apId(bssid: String) = netKey("ap", bssid.lowercase())
+
     /** The current Wi-Fi name: only from Pro on (the levels with the Wi-Fi list) and with the permission, else "". */
     fun ssidFor(ctx: Context, s: Settings, link: String) =
         if (link == "wifi" && s.shows("wifi.list")) currentSsid(ctx) else ""

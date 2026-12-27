@@ -111,10 +111,13 @@ private fun App() {
     val ctx = LocalContext.current
     var settings by remember { mutableStateOf(Store.load(ctx)) }
     var tab by remember { mutableIntStateOf(0) }
-    val showPorts = settings.shows("tab.ports") || settings.tunnels.any { it.inbound.isNotEmpty() }
+    val showPorts = settings.shows("tab.ports") || settings.tunnels.any { it.inbound.isNotEmpty() } || settings.destRules.isNotEmpty() || settings.pauses.isNotEmpty()
     if (tab > (if (showPorts) 5 else 4)) tab = 0
     var message by remember { mutableStateOf<String?>(null) }
     val status by rememberStatus()
+    // Android tells the Wi-Fi name only while the app is open: a tunnel that pauses at home needs it
+    val started = rememberStarted()
+    LaunchedEffect(started) { if (started && settings.pauses.isNotEmpty()) ShuntVpnService.lookAgain() }
     val update: (Settings) -> Unit = { s ->
         // the tunnels' keys are sealed in the key store first: when it fails, nothing
         // is written (never keys in clear) and the change is not taken
@@ -163,7 +166,7 @@ private fun App() {
                     0 -> StatusScreen(settings, status, update) { message = it }
                     1 -> TunnelsScreen(settings, update) { message = it }
                     2 -> AppsScreen(settings, update)
-                    3 -> PortsScreen(settings, update) { message = it }
+                    3 -> PortsScreen(settings, update, status) { message = it }
                     4 -> FilterScreen(settings, update, status) { message = it }
                     5 -> SettingsScreen(settings, update)
                 }
@@ -448,6 +451,9 @@ private fun TunnelCard(t: JSONObject, st: JSONObject, history: History? = null, 
             androidx.compose.material3.LinearProgressIndicator(progress = { boot / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = LocalShunt.current.accent)
             KV("Tor", "$boot %")
         }
+        val pause = t.optJSONObject("pause")?.optString("state")
+        if (pause == "paused") Hint("Not needed in this Wi-Fi: traffic for this tunnel goes direct here.")
+        else if (pause == "no_name") Hint("Android does not say which Wi-Fi this is, so the tunnel stays in use.")
         if (asleep) Hint("Not used right now – saves battery. Connects when an app needs it.")
         else if (torStarting) Unit
         else if (!up) KV("error", t.optString("error"), valueColor = LocalShunt.current.bad)
@@ -805,6 +811,8 @@ private fun TunnelsScreen(settings: Settings, update: (Settings) -> Unit, say: (
                         apps = settings.apps.mapValues { (_, r) -> if (r == route) "block" else r },
                         networks = settings.networks.map { if (it.route == route) it.copy(route = "block") else it },
                         mullvadExits = settings.mullvadExits.filter { it.tunnel != t.name },
+                        destRules = settings.destRules.map { if (it.route == route) it.copy(route = "block") else it },
+                        pauses = settings.pauses.filter { it.tunnel != t.name },
                     ))
                     confirmDelete = null
                 }) { Text(T("Delete")) }
@@ -875,6 +883,15 @@ internal object AppCache {
     @Volatile var apps: List<AppEntry>? = null
     val icons = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(300) {}
     fun clear() { apps = null; icons.evictAll() }
+
+    /** The apps with internet access by name; asks the package manager once. */
+    suspend fun load(ctx: android.content.Context): List<AppEntry> = apps ?: withContext(Dispatchers.IO) {
+        val pm = ctx.packageManager
+        pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            .filter { it.packageName != ctx.packageName && pm.checkPermission(Manifest.permission.INTERNET, it.packageName) == PackageManager.PERMISSION_GRANTED }
+            .map { AppEntry(it.packageName, pm.getApplicationLabel(it).toString(), it, it.flags and ApplicationInfo.FLAG_SYSTEM != 0 && pm.getLaunchIntentForPackage(it.packageName) == null) }
+            .sortedBy { it.label.lowercase() }
+    }.also { apps = it }
 }
 
 @Composable
@@ -885,17 +902,7 @@ private fun AppsScreen(settings: Settings, update: (Settings) -> Unit) {
     var apps by remember { mutableStateOf(AppCache.apps ?: emptyList()) }
     var query by remember { mutableStateOf("") }
     var showSystem by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (AppCache.apps != null) return@LaunchedEffect
-        val list = withContext(Dispatchers.IO) {
-            pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                .filter { it.packageName != ctx.packageName && pm.checkPermission(Manifest.permission.INTERNET, it.packageName) == PackageManager.PERMISSION_GRANTED }
-                .map { AppEntry(it.packageName, pm.getApplicationLabel(it).toString(), it, it.flags and ApplicationInfo.FLAG_SYSTEM != 0 && pm.getLaunchIntentForPackage(it.packageName) == null) }
-                .sortedBy { it.label.lowercase() }
-        }
-        AppCache.apps = list
-        apps = list
-    }
+    LaunchedEffect(Unit) { apps = AppCache.load(ctx) }
     Column(Modifier.padding(Gap.screen), verticalArrangement = Arrangement.spacedBy(Gap.sections)) {
         Section("Where traffic goes") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1060,7 +1067,7 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
 private const val SAME = "same as above"
 
 @Composable
-private fun RoutePicker(current: String, choices: List<String>, onPick: (String) -> Unit) {
+internal fun RoutePicker(current: String, choices: List<String>, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {

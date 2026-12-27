@@ -28,6 +28,8 @@ type flakyPlatform struct {
 	logs  []string
 }
 
+func (p *flakyPlatform) BindSocket(int64, int) bool { return true }
+
 func (p *flakyPlatform) OwnerUid(int, string, int, string, int) int {
 	n := p.calls.Add(1)
 	if p.fail.Add(-1) >= 0 || p.uid.Load() < 0 {

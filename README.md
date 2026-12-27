@@ -324,6 +324,9 @@ No account, no telemetry.
 - **Apps with their own DNS server** (a built-in 8.8.8.8): allowed by default; per app or for all
   apps they can be redirected to The Shunt's DNS and filter, or an app gets no DNS at all. DNS
   hidden in ordinary HTTPS is only caught for known providers.
+- **Devices at home** (Ports tab, from Pro on): address ranges, optionally with ports and apps, always go
+  through the tunnel you choose; blocked apps stay blocked. A tunnel can pause in your home Wi-Fi, once its
+  own server has answered there (or, weaker, by the Wi-Fi name alone); all other tunnels stay on.
 - **Tor** built in (GitHub APK and Play build; the F-Droid build uses Orbot), with bridges.
 - **Levels** Simple, Pro and Max Security; from Pro on, *Known Wi-Fi networks* (Apps tab) give a
   Wi-Fi its own route and DNS filter; only a hash of the name is stored, reading the name needs the

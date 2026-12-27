@@ -243,7 +243,7 @@ func TestDNSAskersRoute(t *testing.T) {
 	}
 	directMu.Unlock()
 	// the domain rule learned the address: the asker's connection takes the rule's route
-	if r, _ := e.ruleRoute(`c:\lab\labdom.exe`, 6, netip.MustParseAddrPort("192.0.2.2:443")); r != "tunnel:work" {
+	if r, _ := e.routeFor(&flow{app: `c:\lab\labdom.exe`, proto: 6, dst: netip.MustParseAddrPort("192.0.2.2:443")}, false); r != "tunnel:work" {
 		t.Errorf("domain rule address not learned: route %q", r)
 	}
 }
