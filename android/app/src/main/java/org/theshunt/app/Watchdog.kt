@@ -11,15 +11,15 @@ import android.net.VpnService
 import android.util.Log
 
 /**
- * Brings the VPN back after the app process died (crash in the Go core,
- * killed). Android restarts an always-on VPN only on boot and package
- * update, not after a crash: the phone then stays offline (lockdown) or
+ * The second line behind [GuardService]: brings the VPN back when the guard could not, for example
+ * because it died together with the app process. Android restarts an always-on VPN only on boot
+ * and package update, not after a crash: the phone then stays offline (lockdown) or
  * unprotected until the app is opened by hand.
  *
  * Dead man's switch: while the VPN runs, the service keeps pushing a job
  * [DELAY_MS] into the future. When the process dies, nobody pushes any more,
- * the job fires and starts the VPN again (after ~30–45 s). A process that comes back for
- * another reason (the panic tile) checks at once in [ShuntApp].
+ * the job fires and starts the VPN again (after 38–74 s in the lab: Android runs it when it
+ * suits). A process that comes back for another reason (the panic tile) checks at once in [ShuntApp].
  */
 object Watchdog {
     private const val TAG = "Shunt"
@@ -35,7 +35,7 @@ object Watchdog {
 
     fun setWanted(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_WANTED, on).apply()
-        if (on) push(ctx) else jobs(ctx).cancel(JOB_ID)
+        if (on || Panic.on.value) push(ctx) else jobs(ctx).cancel(JOB_ID) // panic keeps the job: the VPN must come back
     }
 
     /** (Re)schedules the job [DELAY_MS] from now; replaces the pending one. */
@@ -49,11 +49,13 @@ object Watchdog {
     }
 
     /**
-     * Starts the VPN if it should run but does not: wanted, permission still
-     * granted and no engine in this process. Returns whether it started it.
+     * Starts the VPN if it should run but does not: wanted (or panic is on), permission still
+     * granted and no engine in this process. A start that failed and blocks
+     * ([VpnState.blocked]) is not tried again by itself: the user fixes the cause
+     * first. Returns whether it started it.
      */
     fun restartIfNeeded(ctx: Context, why: String): Boolean {
-        if (VpnState.engine != null || VpnState.startRequested || !wanted(ctx)) return false
+        if (VpnState.engine != null || VpnState.blocked.value || VpnState.startRequested || !(wanted(ctx) || Panic.on.value)) return false
         if (VpnService.prepare(ctx) != null) { // permission gone (other VPN app took over)
             setWanted(ctx, false)
             return false
@@ -62,7 +64,7 @@ object Watchdog {
         // the dead process' status notification may still be there
         ctx.getSystemService(NotificationManager::class.java).cancel(ShuntVpnService.NOTIFY_ID)
         return try {
-            ShuntVpnService.start(ctx); true
+            ShuntVpnService.startAgain(ctx); VpnState.startRequested = true; true
         } catch (e: Exception) { // background start not allowed: the job tries again
             Log.e(TAG, "watchdog: restart failed", e)
             push(ctx)
@@ -77,7 +79,7 @@ object Watchdog {
 /** The job behind [Watchdog]: only runs when the process was dead for a minute. */
 class WatchdogJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        if (!Watchdog.restartIfNeeded(this, "job") && VpnState.engine != null) Watchdog.push(this)
+        if (!Watchdog.restartIfNeeded(this, "job") && (VpnState.engine != null || VpnState.blocked.value)) Watchdog.push(this)
         return false
     }
 

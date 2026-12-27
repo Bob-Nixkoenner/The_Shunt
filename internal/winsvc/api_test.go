@@ -125,6 +125,26 @@ func TestStatusProfileDefault(t *testing.T) {
 	}
 }
 
+type blockedCore struct{ fakeCore }
+
+func (blockedCore) Status() string {
+	return `{"tunnels":[{"name":"t","type":"wireguard","up":true,"tx":148,"health":{"state":"nohandshake","handshake_age":-1,"maybe_blocked":true}}],"override":{}}`
+}
+
+// The hint about a network that may block WireGuard is a notice; the
+// service's own warnings stay visible next to it.
+func TestStatusMaybeBlocked(t *testing.T) {
+	s := &Server{Core: &blockedCore{}, Warnings: func() []string { return []string{"clock is off"} }}
+	st, err := s.Status()
+	if err != nil || len(st.Notices) != 2 || st.Notices[1].ID != "wg.blocked" || len(st.Warnings) != 2 || st.Notices[0].Text() != "clock is off" {
+		t.Fatalf("%v %+v %v", err, st.Notices, st.Warnings)
+	}
+	s.Core = &fakeCore{}
+	if st, _ = s.Status(); len(st.Notices) != 0 || len(st.Warnings) != 1 {
+		t.Fatalf("without the hint: %+v %v", st.Notices, st.Warnings)
+	}
+}
+
 type torCore struct{ fakeCore }
 
 func (torCore) Status() string {

@@ -38,6 +38,12 @@ android {
     // the list of apps with the ports they listen on (portlist/portlist.json, anyone may propose one)
     sourceSets.getByName("main").assets.srcDir("../../portlist")
 
+    // -Pbeside: a test build "Shunt TEST" that installs next to the real app, with settings of its own
+    if (project.hasProperty("beside")) {
+        defaultConfig.applicationId = "org.theshunt.app.test"
+        sourceSets.maybeCreate("github").res.srcDir("src/beside/res")
+    }
+
     // Fixed release key (CI secret): without it every build gets a random debug key
     // and Android refuses to update an installed app. Local builds keep the debug key.
     val releaseKeystore = System.getenv("SHUNT_KEYSTORE")?.takeIf { file(it).exists() }

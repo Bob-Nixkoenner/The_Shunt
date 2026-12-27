@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Bob-Nixkoenner/the_shunt/internal/dnsproxy"
@@ -24,6 +25,7 @@ func (d *Daemon) checkHealth() {
 		rx   int64
 		tx   int64
 		ok   bool
+		wg   bool // WireGuard straight over the network (not inside another tunnel)
 	}
 	d.mu.Lock()
 	if d.healthBusy {
@@ -49,6 +51,7 @@ func (d *Daemon) checkHealth() {
 	if countWays {
 		waysIf = waysIfaces(d.plan)
 	}
+	direct := d.dnsUps["direct"]
 	var jobs []job
 	var endpoints []string // of all tunnel peers, for the defense's never-block list
 	for name, t := range d.tunnels {
@@ -61,6 +64,10 @@ func (d *Daemon) checkHealth() {
 			d.health[name] = m
 		}
 		j := job{name: name, mon: m, ups: d.dnsUps["tunnel:"+name]}
+		if d.cfg != nil {
+			tc := d.cfg.Tunnels[name]
+			j.wg = !tc.IsOpenVPN() && !tc.IsTailscale() && !tc.IsTor() && !strings.HasPrefix(tc.Via, "tunnel:")
+		}
 		if peers, err := t.Status(); err == nil {
 			j.ok = true
 			for _, p := range peers {
@@ -96,6 +103,10 @@ func (d *Daemon) checkHealth() {
 	if proxy != nil {
 		book.ObserveDNS(int64(proxy.FilterStats().Blocked), time.Now())
 	}
+	wgWorks := false // some WireGuard tunnel gets through on this network
+	for _, j := range jobs {
+		wgWorks = wgWorks || (j.wg && time.Since(j.hs) < health.HandshakeFresh)
+	}
 	for _, j := range jobs {
 		now := time.Now()
 		before := j.mon.Report(now).State
@@ -112,6 +123,11 @@ func (d *Daemon) checkHealth() {
 			cancel()
 			j.mon.Probed(time.Since(start), err)
 		}
+		if j.wg && j.mon.Silent(now) {
+			// the network's fault? only if it works for others: the DNS of
+			// the direct route answers
+			j.mon.NetworkWorks(!wgWorks && answers(direct), time.Now())
+		}
 		r := j.mon.Report(time.Now())
 		if r.State != before && before != health.Unknown {
 			d.Log.Info("tunnel health", "tunnel", j.name, "state", r.State, "latency_ms", r.LatencyMs, "was", before)
@@ -125,6 +141,19 @@ func (d *Daemon) checkHealth() {
 			d.mu.Unlock()
 		}
 	}
+}
+
+// answers: the first DNS server answers a query.
+func answers(ups []dnsproxy.Upstream) bool {
+	if len(ups) == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	q := new(dns.Msg)
+	q.SetQuestion(".", dns.TypeNS)
+	_, err := ups[0].Exchange(ctx, q)
+	return err == nil
 }
 
 // healthReport returns the report of a tunnel, or nil (d.mu held).

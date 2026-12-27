@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/miekg/dns"
 	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -52,7 +52,19 @@ type status struct {
 	DNSBlocked int64          `json:"dns_blocked"`
 }
 
-type fakePlatform struct{ uid atomic.Int64 }
+type fakePlatform struct {
+	uid   atomic.Int64
+	bound atomic.Int64 // the network of the last BindSocket
+	gone  atomic.Bool  // that network is gone
+}
+
+func (p *fakePlatform) BindSocket(id int64, fd int) bool {
+	if _, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE); err != nil {
+		return false // not a socket
+	}
+	p.bound.Store(id)
+	return !p.gone.Load()
+}
 
 func (p *fakePlatform) OwnerUid(int, string, int, string, int) int { return int(p.uid.Load()) }
 func (p *fakePlatform) Log(string)                                 {}

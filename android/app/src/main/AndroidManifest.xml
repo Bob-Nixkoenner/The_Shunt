@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- lifting panic asks for the phone's PIN, pattern or password (BiometricPrompt, without biometrics) -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- only while panic is on: the VPN comes back blocked after a reboot, see PanicReceiver -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- list apps to give each its own route -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
@@ -56,6 +60,59 @@
             android:screenOrientation="fullSensor"
             tools:replace="screenOrientation" />
 
+        <!-- the only way out of panic: asks for the phone's PIN, pattern or password -->
+        <activity
+            android:name=".PanicReleaseActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- "Stop" of the notification before Android 12: unlock first -->
+        <activity
+            android:name=".StopActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <receiver
+            android:name=".PanicReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- optional, off until the user allows it: lock the screen on panic (LockScreen.kt); the play flavor removes it -->
+        <receiver
+            android:name=".LockAdmin"
+            android:description="@string/lock_admin_desc"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".PanicWidget"
+            android:exported="false"
+            android:label="@string/panic_tile">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/panic_widget" />
+        </receiver>
+
         <service
             android:name=".PanicTile"
             android:exported="true"
@@ -67,7 +124,29 @@
             </intent-filter>
         </service>
 
-        <!-- restarts the VPN after the process died, see Watchdog.kt -->
+        <!-- VPN on/off; no ACTIVE_TILE on purpose, see VpnTile.kt -->
+        <service
+            android:name=".VpnTile"
+            android:exported="true"
+            android:icon="@drawable/ic_notify"
+            android:label="@string/vpn_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- small second process: keeps the TUN up when the VPN's process dies and starts it again, see Guard.kt -->
+        <service
+            android:name=".GuardService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted"
+            android:process=":guard" />
+
+        <!-- second line behind the guard, see Watchdog.kt -->
         <service
             android:name=".WatchdogJob"
             android:exported="false"

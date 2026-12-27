@@ -7,9 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Bob-Nixkoenner/the_shunt/internal/wgconf"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // pipeTUNs joins two netstack devices like a wire.
@@ -33,6 +32,12 @@ func pipeTUNs(a, b tun.Device) {
 
 func inboundSetup(t *testing.T, from []string) (peer *netstack.Net, stop func()) {
 	t.Helper()
+	_, peer, stop = inboundEngine(t, from)
+	return peer, stop
+}
+
+func inboundEngine(t *testing.T, from []string) (e *Engine, peer *netstack.Net, stop func()) {
+	t.Helper()
 	atun, anet, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("10.9.0.1")}, nil, 1420)
 	if err != nil {
 		t.Fatal(err)
@@ -42,9 +47,8 @@ func inboundSetup(t *testing.T, from []string) (peer *netstack.Net, stop func())
 		t.Fatal(err)
 	}
 	pipeTUNs(atun, btun)
-	e := &Engine{o: Options{Log: func(s string) { t.Log(s) }}}
-	tn := &wgTunnel{name: "x", net: anet, conf: &wgconf.Config{Addresses: []netip.Prefix{netip.MustParsePrefix("10.9.0.1/24")}}}
-	return bnet, e.startInbound(tn, tunnelConf{Name: "x", Inbound: []string{"tcp/15716", "udp/15716"}, InboundFrom: from})
+	e = &Engine{o: Options{Log: func(s string) { t.Log(s) }}}
+	return e, bnet, e.startInbound(anet, []netip.Addr{netip.MustParseAddr("10.9.0.1")}, tunnelConf{Name: "x", Inbound: []string{"tcp/15716", "udp/15716"}, InboundFrom: from})
 }
 
 func TestInboundTCPAndUDP(t *testing.T) {

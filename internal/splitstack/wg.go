@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/Bob-Nixkoenner/the_shunt/internal/health"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/ovpndroid"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/wgconf"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // wgTunnel is one tunnel with its own userspace netstack: WireGuard
@@ -37,6 +37,7 @@ type wgTunnel struct {
 	v4      bool
 	v6      bool
 	conf    *wgconf.Config // for re-resolving endpoints
+	gate    *gateBind      // its socket, if it can be held for a proof (pause.go)
 	mon     health.Monitor
 
 	// On demand (ondemand.go): lazy tunnels may sleep; a dormant one is only
@@ -44,6 +45,7 @@ type wgTunnel struct {
 	lazy     bool
 	dormant  bool
 	lazyConf string
+	disguise bool         // tunnelConf.Disguise, for waking it
 	lastUse  atomic.Int64 // unix nanos of the last connection wanted
 
 	// OpenVPN
@@ -63,7 +65,8 @@ type wgTunnel struct {
 	torType bool
 	tor     *torTunnel
 
-	stopInbound func() // closes the inbound listeners (inbound.go)
+	stopInbound func()        // closes the inbound listeners (inbound.go)
+	inboundNet  *netstack.Net // OpenVPN: the network they are in
 }
 
 func (t *wgTunnel) isOVPN() bool { return t.ovpnConf.Type == typeOpenVPN }
@@ -181,7 +184,7 @@ func (e *Engine) resolver() *net.Resolver {
 	}}
 }
 
-func newWGTunnel(name, conf string, r *net.Resolver, bind conn.Bind, bindUp func(conn.Bind) error, mtu int) (*wgTunnel, error) {
+func newWGTunnel(ctx context.Context, name, conf string, r *net.Resolver, bind conn.Bind, bindUp func(conn.Bind) error, mtu int, wrap wrapBind) (*wgTunnel, error) {
 	c, err := parseWG(conf)
 	if err != nil {
 		return nil, err
@@ -207,13 +210,17 @@ func newWGTunnel(name, conf string, r *net.Resolver, bind conn.Bind, bindUp func
 		t.v4 = t.v4 || a.Addr().Is4()
 		t.v6 = t.v6 || a.Addr().Is6()
 	}
-	uapi, err := uapiConfig(c, r)
+	uapi, err := uapiConfig(ctx, c, r)
 	if err != nil {
 		return nil, err
 	}
 	tdev, tnet, err := netstack.CreateNetTUN(addrs, []netip.Addr{t.dns}, mtu)
 	if err != nil {
 		return nil, err
+	}
+	t.gate, _ = bind.(*gateBind)
+	if wrap != nil {
+		bind = wrap(bind, c, mtu)
 	}
 	logger := &device.Logger{Verbosef: device.DiscardLogf, Errorf: device.DiscardLogf}
 	dev := device.NewDevice(tdev, bind, logger)
@@ -237,7 +244,7 @@ func newWGTunnel(name, conf string, r *net.Resolver, bind conn.Bind, bindUp func
 
 // uapiConfig turns a wg-quick file into wireguard-go's UAPI text, with
 // endpoint names resolved.
-func uapiConfig(c *wgconf.Config, r *net.Resolver) (string, error) {
+func uapiConfig(ctx context.Context, c *wgconf.Config, r *net.Resolver) (string, error) {
 	var b strings.Builder
 	kv := func(k, v string) { fmt.Fprintf(&b, "%s=%s\n", k, v) }
 	kv("private_key", hex.EncodeToString(c.PrivateKey[:]))
@@ -248,7 +255,7 @@ func uapiConfig(c *wgconf.Config, r *net.Resolver) (string, error) {
 			kv("preshared_key", hex.EncodeToString(p.PresharedKey[:]))
 		}
 		if p.Endpoint != "" {
-			ep, err := resolveEndpoint(p.Endpoint, r)
+			ep, err := resolveEndpoint(ctx, p.Endpoint, r)
 			if err != nil {
 				return "", err
 			}
@@ -265,7 +272,7 @@ func uapiConfig(c *wgconf.Config, r *net.Resolver) (string, error) {
 	return b.String(), nil
 }
 
-func resolveEndpoint(ep string, r *net.Resolver) (netip.AddrPort, error) {
+func resolveEndpoint(ctx context.Context, ep string, r *net.Resolver) (netip.AddrPort, error) {
 	if ap, err := netip.ParseAddrPort(ep); err == nil {
 		return ap, nil
 	}
@@ -277,7 +284,7 @@ func resolveEndpoint(ep string, r *net.Resolver) (netip.AddrPort, error) {
 	if err != nil {
 		return netip.AddrPort{}, fmt.Errorf("endpoint %q: bad port", ep)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	ips, err := r.LookupNetIP(ctx, "ip", host)
 	if err != nil || len(ips) == 0 {
@@ -294,6 +301,9 @@ func resolveEndpoint(ep string, r *net.Resolver) (netip.AddrPort, error) {
 }
 
 func (t *wgTunnel) close() {
+	if ot := t.ovpnTunnel(); ot != nil {
+		ot.Close() // first: until it ended it may open inbound listeners
+	}
 	if t.stopInbound != nil {
 		t.stopInbound()
 	}
@@ -302,9 +312,6 @@ func (t *wgTunnel) close() {
 	}
 	if t.ts != nil {
 		t.ts.close()
-	}
-	if ot := t.ovpnTunnel(); ot != nil {
-		ot.Close()
 	}
 	if t.via != nil {
 		t.via.Close()
@@ -406,6 +413,11 @@ func (e *Engine) healthLoop(ctx context.Context, every time.Duration) {
 					}
 				}
 			}
+			if t.dev != nil {
+				pctx, cancel := context.WithTimeout(ctx, min(5*time.Second, every))
+				e.noteNetwork(pctx, t, time.Now())
+				cancel()
+			}
 			if t.mon.ShouldReconnect(time.Now()) {
 				e.logf("tunnel %s: no answers, reconnecting", t.name)
 				if err := e.reconnect(t); err != nil {
@@ -440,7 +452,7 @@ func (e *Engine) reconnect(t *wgTunnel) error {
 		if p.Endpoint == "" {
 			continue
 		}
-		ep, err := resolveEndpoint(p.Endpoint, e.resolver())
+		ep, err := resolveEndpoint(context.Background(), p.Endpoint, e.resolver())
 		if err != nil {
 			return err
 		}

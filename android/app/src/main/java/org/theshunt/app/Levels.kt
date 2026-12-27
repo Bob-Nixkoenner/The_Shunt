@@ -45,14 +45,19 @@ object Levels {
         "tor.client" to PRO,
         // tunnels: a tunnel through another one (shown in Simple while one is set)
         "tunnel.multihop" to PRO,
+        // filler packets before the WireGuard handshake (shown in Simple while on)
+        "tunnel.disguise" to PRO,
         // the Ports tab: let devices in a tunnel reach apps on this phone (shown while a port is open)
+        // (the same tab: address ranges through a tunnel and tunnels that pause at home, shown while set)
         "tab.ports" to PRO,
         // apps: Simple keeps the route per app and "All other apps"; the
         // per-network defaults (network profiles) are Pro (shown while set)
         "apps.netprofiles" to PRO,
         // known Wi-Fi networks (only a hash of the name) with their own default route; Opsec adds the class per Wi-Fi
         "wifi.list" to PRO,
-        // DNS servers asked after the tunnel's own
+        // DNS of one app that asks a server of its own (shown while set)
+        "apps.dns" to PRO,
+        // DNS servers asked after the tunnel's own, apps with their own DNS server
         "dns.servers" to PRO,
         // DNS filter: own lists by URL, the last blocked names, names that are never blocked
         "filter.custom" to PRO,

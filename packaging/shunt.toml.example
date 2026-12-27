@@ -38,6 +38,10 @@ default_route = "direct"    # direct | block | tunnel:<name>
 [tunnel.vps]
 config = "/etc/shunt/tunnels/vps.conf"
 # driver = "auto"           # auto | kernel | userspace
+# disguise = true           # experimental: filler packets before each WireGuard handshake, for
+#                            # networks that recognise its first packet. Works with normal servers;
+#                            # no help where UDP or the port is blocked. Linux: runs WireGuard without
+#                            # the kernel (can be slower). Jc/Jmin/Jmax/I1-I5 of the file are used
 
 # Tailscale/Headscale: a NAME.ts file (login_server, auth_key, optional exit_node), Shunt runs
 # its own tailscaled in a network namespace. The service may not create namespaces by

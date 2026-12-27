@@ -65,6 +65,8 @@ type tunnelConf struct {
 	// these source addresses ("" list = every address in the tunnel).
 	Inbound     []string `json:"inbound,omitempty"`
 	InboundFrom []string `json:"inbound_from,omitempty"`
+	// Disguise (WireGuard): filler packets before each handshake (disguise.go).
+	Disguise bool `json:"disguise,omitempty"`
 }
 
 type blocklistConf struct {
@@ -80,6 +82,11 @@ type config struct {
 	// BlockDoH: well-known DNS-over-HTTPS endpoints get NXDOMAIN, so
 	// browsers stay on our DNS (Firefox's canary domain always does)
 	BlockDoH bool `json:"block_doh,omitempty"`
+	// DNSMode: what happens to apps that ask a DNS server of their own:
+	// "allow" (or "") or "redirect"; AppDNS: app ID -> "allow", "redirect"
+	// or "block" instead. See dnsmode.go.
+	DNSMode string            `json:"dns_mode,omitempty"`
+	AppDNS  map[string]string `json:"app_dns,omitempty"`
 	// OwnerUnknown: what a connection gets whose owner the platform cannot
 	// name (Owner returns "") and that no destination rule routes:
 	// "default" (or "") the default route, "drop" blocked (fail closed; the
@@ -113,6 +120,8 @@ type config struct {
 	// destination (domain, CIDR, port), before the app rules. See rules.go.
 	Networks []networkConf `json:"networks"`
 	Rules    []ruleConf    `json:"rules"`
+	// Pauses: tunnels that are not needed at home, see pause.go.
+	Pauses []pauseConf `json:"pause,omitempty"`
 
 	// OpenVPN: the openvpn program (Android build, android/build-openvpn.sh)
 	// and a private folder for its files. Empty: no OpenVPN tunnels.
@@ -122,6 +131,11 @@ type config struct {
 	// bridges. Empty: only Orbot (a Tor client on the phone) can be used.
 	TorExe string `json:"tor_exe"`
 	PTExe  string `json:"pt_exe"`
+
+	// Panic: the engine starts in panic mode, everything is blocked from the
+	// first packet on (the app keeps panic over restarts). SetRules ignores
+	// it: only SetPanic lifts panic.
+	Panic bool `json:"panic,omitempty"`
 }
 
 func parseConfig(js string) (*config, error) {
@@ -145,6 +159,9 @@ func parseConfig(js string) (*config, error) {
 	case "", OwnerDefault, OwnerDrop:
 	default:
 		return nil, fmt.Errorf("owner_unknown: %q (default | drop)", c.OwnerUnknown)
+	}
+	if err := checkDNSModes(c.DNSMode, c.AppDNS); err != nil {
+		return nil, err
 	}
 	if len(c.DNSServers) > maxDNSServers {
 		return nil, fmt.Errorf("dns_servers: at most %d", maxDNSServers)
@@ -210,6 +227,9 @@ func parseConfig(js string) (*config, error) {
 	if _, err := compileRules(c.Rules, check); err != nil {
 		return nil, err
 	}
+	if _, err := compilePauses(c); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -234,6 +254,10 @@ type Options struct {
 	// DialDirect opens sockets of the direct route and DNS lookups of
 	// WireGuard endpoints; they must not go back into the TUN. nil: net.Dialer.
 	DialDirect func(ctx context.Context, network, addr string) (net.Conn, error)
+	// DialOn is DialDirect on a socket that can only use one network (its
+	// NetInfo.ID) and fails when the device has left it. nil: tunnels never
+	// pause (pause.go).
+	DialOn func(ctx context.Context, net int64, network, addr string) (net.Conn, error)
 	// NewBind makes the UDP socket of a WireGuard tunnel. nil: conn.NewDefaultBind.
 	NewBind func() conn.Bind
 	// HealthEvery is how often tunnels in use are checked (internal/health).
@@ -261,6 +285,7 @@ type Engine struct {
 	tunMu    sync.RWMutex // guards the tunnel map (slots are swapped, see ondemand.go)
 	wakeMu   sync.Mutex   // one wake-up at a time
 	tunnels  map[string]*wgTunnel
+	closed   bool // tunMu: closeTunnels ran, no new tunnel may take a slot
 	mtu      int
 	dns      netip.Addr
 	onDemand atomic.Bool
@@ -276,7 +301,9 @@ type Engine struct {
 	direct     netip.Addr // DNS of the direct route now
 	baseDef    string     // from the config, without profile
 	baseDirect netip.Addr
-	blockDoH   bool       // see config.BlockDoH
+	blockDoH   bool   // see config.BlockDoH
+	dnsDef     string // config.DNSMode
+	appDNS     map[string]string
 	ownerDrop  bool       // config.OwnerUnknown == "drop"
 	autoDirect bool       // the config names no direct DNS
 	sysDNS     netip.Addr // the network's DNS server (SetSystemDNS), invalid = none
@@ -285,13 +312,27 @@ type Engine struct {
 	dnsExtra        []netip.Addr
 	ignoreTunnelDNS bool
 	networks        []networkConf
-	link, ssid      string // current network (SetNetwork)
-	gwMAC           string // MAC of its default gateway, "" = unknown
-	netName         string // matching profile, "" = none
-	domains         domainAddrs
-	filter          *blocklist.Filter // the one in force: baseFilter or the network's (applyNetwork)
-	baseFilter      *blocklist.Filter
-	unfiltered      map[string]bool
+	link, ssid      string  // current network (SetNetwork)
+	gwMAC           string  // MAC of its default gateway, "" = unknown
+	netName         string  // matching profile, "" = none
+	net             NetInfo // as given to SetNetworkInfo
+	netLost         bool    // NetworkLost, until the next SetNetworkInfo
+	// paused tunnels (pause.go)
+	pauses     []*pauseRule
+	paused     map[string]pauseTrust
+	pauseState map[string]pauseStatus
+	pauseGen   int // counts networks and rule sets: a check of an old one counts for nothing
+	pauseEnd   bool
+	pausePanic bool            // panic as startPauses saw it
+	pauseCtx   context.Context // of the checks, ends with the network
+	stopPause  context.CancelFunc
+	proofMu    sync.Mutex // one proof at a time
+	pauseWG    sync.WaitGroup
+	domains    domainAddrs
+	filter     *blocklist.Filter // the one in force: baseFilter or the network's (applyNetwork)
+	baseFilter *blocklist.Filter
+	listErrs   listErrors // lists of the config that could not be read
+	unfiltered map[string]bool
 	// extFilter/extLevel: a filter kept up to date by the platform
 	// (SetFilter), used while the config names no blocklists itself.
 	extFilter  *blocklist.Filter
@@ -309,6 +350,8 @@ type Engine struct {
 	passTimer         *time.Timer
 	stopHealth        context.CancelFunc
 	healthDone        chan struct{}
+	retryKick         chan struct{} // retry.go: try the failed tunnels now
+	retryDone         chan struct{}
 	book              *stats.Book
 
 	// observer queue (observe.go)
@@ -321,8 +364,8 @@ type Engine struct {
 
 // New starts the tunnels and takes over the TUN (o.Link; the platform
 // closes the device itself after Stop). Tunnels that fail to come up are
-// reported in Status; apps routed to them are blocked (fail closed), never
-// sent direct.
+// reported in Status and tried again (retry.go); apps routed to them are
+// blocked meanwhile (fail closed), never sent direct.
 func New(o Options, configJSON string) (*Engine, error) {
 	c, err := parseConfig(configJSON)
 	if err != nil {
@@ -335,7 +378,15 @@ func New(o Options, configJSON string) (*Engine, error) {
 	if o.NewBind == nil {
 		o.NewBind = conn.NewDefaultBind
 	}
-	e := &Engine{o: o, tunnels: map[string]*wgTunnel{}, mtu: c.MTU, dns: netip.MustParseAddr(DNSAddr), ovpnExe: c.OpenVPN, workDir: c.WorkDir, torExe: c.TorExe, ptExe: c.PTExe}
+	if o.DialOn != nil { // tunnels can pause: their server is asked for a proof (pause.go)
+		newBind := o.NewBind
+		o.NewBind = func() conn.Bind { return &gateBind{Bind: newBind()} }
+	}
+	e := &Engine{o: o, tunnels: map[string]*wgTunnel{}, retryKick: make(chan struct{}, 1), mtu: c.MTU, dns: netip.MustParseAddr(DNSAddr), ovpnExe: c.OpenVPN, workDir: c.WorkDir, torExe: c.TorExe, ptExe: c.PTExe}
+	if c.Panic { // before the stack takes over the TUN: no packet gets past it
+		e.ov.SetPanic(true)
+		e.logf("starting in panic mode: everything blocked")
+	}
 	book, err := stats.Open(c.StatsPath)
 	if err != nil {
 		e.logf("traffic statistics in memory only: %v", err)
@@ -357,43 +408,23 @@ func New(o Options, configJSON string) (*Engine, error) {
 			ordered = append(ordered, t)
 		}
 	}
+	var failed []failedTunnel
 	for _, t := range ordered {
-		var wt *wgTunnel
-		if c.OnDemand && len(t.Inbound) == 0 && onDemandEligible(t, c.Tunnels) {
+		maySleep := len(t.Inbound) == 0 && onDemandEligible(t, c.Tunnels)
+		if c.OnDemand && maySleep {
 			if _, err := parseWG(t.Conf); err == nil { // a broken file is shown as an error now, not at the first use
-				e.tunnels[t.Name] = dormantTunnel(t.Name, t.Conf)
+				e.setTunnel(t.Name, dormantTunnel(t.Name, t.Conf, t.Disguise))
 				continue
 			}
 		}
-		if t.Type == typeOpenVPN {
-			wt, err = e.newOVPNTunnel(t, c.MTU)
-		} else if t.Type == typeTailscale {
-			wt, err = e.newTSTunnel(t)
-		} else if t.Type == typeTor {
-			wt, err = e.newTorWT(t)
-		} else if t.Via != "" {
-			wt, err = e.newWGVia(t, c.MTU)
-		} else {
-			wt, err = newWGTunnel(t.Name, t.Conf, e.resolver(), o.NewBind(), o.BindUp, c.MTU)
-			if wt != nil && len(t.Inbound) == 0 && onDemandEligible(t, c.Tunnels) {
-				wt.lazy, wt.lazyConf = true, t.Conf
-				wt.use()
-			}
-		}
+		wt, err := e.startTunnel(context.Background(), t, maySleep)
 		if err != nil {
 			e.logf("tunnel %s: %v", t.Name, err)
-			if wt == nil {
-				wt = &wgTunnel{name: t.Name}
+			if e.retryable(t, c.Tunnels) {
+				failed = append(failed, failedTunnel{t, maySleep})
 			}
-			wt.ovpnConf.Type = t.Type
-			wt.tsType = t.Type == typeTailscale
-			wt.torType = t.Type == typeTor
-			wt.err = err.Error()
 		}
 		e.setTunnel(t.Name, wt)
-		if err == nil && wt != nil && !wt.dormant {
-			wt.stopInbound = e.startInbound(wt, t)
-		}
 		// a new userspace tunnel starts at zero: count from the first byte
 		e.book.Observe(t.Name, 0, 0, time.Now())
 	}
@@ -409,14 +440,16 @@ func New(o Options, configJSON string) (*Engine, error) {
 		o.HealthEvery = 30 * time.Second
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e.stopHealth, e.healthDone = cancel, make(chan struct{})
+	e.stopHealth, e.healthDone, e.retryDone = cancel, make(chan struct{}), make(chan struct{})
 	go e.healthLoop(ctx, o.HealthEvery)
+	go e.retryLoop(ctx, failed)
 	e.logf("started: %d tunnel(s), default %s", len(c.Tunnels), c.Default)
 	return e, nil
 }
 
 // SetRules swaps default route and app rules without restarting (same JSON
-// format; tunnels in it are ignored, new connections only).
+// format; tunnels in it are ignored). Running connections whose route or DNS
+// mode changed are cut, all others stay.
 func (e *Engine) SetRules(configJSON string) error {
 	c, err := parseConfig(configJSON)
 	if err != nil {
@@ -428,6 +461,9 @@ func (e *Engine) SetRules(configJSON string) error {
 	}
 	for _, r := range c.Rules {
 		routes = append(routes, r.Route)
+	}
+	for _, p := range c.Pauses {
+		routes = append(routes, tunnelPref+p.Tunnel)
 	}
 	for _, r := range routes {
 		if n, ok := strings.CutPrefix(r, tunnelPref); ok && e.tunnel(n) == nil {
@@ -456,10 +492,8 @@ func (e *Engine) setRules(c *config) error {
 	for k, v := range c.Apps {
 		apps[k] = v
 	}
-	filter, err := buildFilter(c.Blocklists, c.Allow, c.AllowLists)
-	if err != nil {
-		return err
-	}
+	var bad listErrors
+	filter := buildFilter(c.Blocklists, c.Allow, c.AllowLists, &bad)
 	// a network with its own lists gets its own filter; an empty one filters
 	// nothing there (not the platform's lists either, see blockedName)
 	nets := slices.Clone(c.Networks)
@@ -467,10 +501,7 @@ func (e *Engine) setRules(c *config) error {
 		if nets[i].Blocklists == nil {
 			continue
 		}
-		f, err := buildFilter(*nets[i].Blocklists, c.Allow, c.AllowLists)
-		if err != nil {
-			return err
-		}
+		f := buildFilter(*nets[i].Blocklists, c.Allow, c.AllowLists, &bad)
 		if f == nil {
 			f = blocklist.NewFilter(map[string][]*blocklist.List{filterLevel: nil}, nil)
 		}
@@ -484,10 +515,23 @@ func (e *Engine) setRules(c *config) error {
 	if err != nil {
 		return err
 	}
+	pauses, err := compilePauses(c)
+	if err != nil {
+		return err
+	}
+	for _, b := range bad {
+		if b.Old {
+			e.logf("DNS filter: list %s cannot be read, its names from before stay in force: %s", b.Name, b.Error)
+		} else {
+			e.logf("DNS filter: list %s skipped: %s", b.Name, b.Error)
+		}
+	}
 	e.mu.Lock()
 	e.apps, e.baseFilter, e.unfiltered, e.rules, e.networks = apps, filter, unf, rules, nets
+	e.listErrs = bad
 	e.baseDef, e.baseDirect = c.Default, netip.MustParseAddr(c.DirectDNS)
 	e.autoDirect, e.blockDoH = c.autoDirect, c.BlockDoH
+	e.dnsDef, e.appDNS = c.DNSMode, c.AppDNS
 	e.ownerDrop = c.OwnerUnknown == OwnerDrop
 	if c.autoDirect && e.sysDNS.IsValid() {
 		e.baseDirect = e.sysDNS
@@ -498,25 +542,58 @@ func (e *Engine) setRules(c *config) error {
 	}
 	e.onDemand.Store(c.OnDemand)
 	e.applyNetwork()
+	if e.pauseCtx == nil || !samePauses(e.pauses, pauses) {
+		e.pauses = pauses
+		e.startPauses(true)
+	}
 	e.mu.Unlock()
+	if n := e.cut(e.stale); n > 0 {
+		e.logf("rules changed: %d connection(s) cut", n)
+	}
 	return nil
 }
 
 const filterLevel = "on"
 
+// listError is a list of the config that could not be read.
+type listError struct {
+	Name  string `json:"name"`
+	Error string `json:"error"`
+	Old   bool   `json:"old,omitempty"` // the names read before are still in force
+	path  string
+}
+
+type listErrors []listError
+
+// add notes a list once: networks often name the same lists as the config.
+func (es *listErrors) add(b blocklistConf, old bool, err error) {
+	if !slices.ContainsFunc(*es, func(x listError) bool { return x.path == b.Path }) {
+		*es = append(*es, listError{Name: b.Name, Error: err.Error(), Old: old, path: b.Path})
+	}
+}
+
 // buildFilter loads lists into one filter (nil without lists). allow and
 // allowLists are names that are never blocked.
-func buildFilter(bs []blocklistConf, allow []string, allowLists []blocklistConf) (*blocklist.Filter, error) {
+//
+// A list that cannot be read never fails the whole: without the VPN (or with
+// the old rules) the apps would be worse off than without one list. It keeps
+// the names read before, if there are any (loadList), else it is left out;
+// bad says which.
+func buildFilter(bs []blocklistConf, allow []string, allowLists []blocklistConf, bad *listErrors) *blocklist.Filter {
 	if len(bs) == 0 {
-		return nil, nil
+		return nil
 	}
-	var lists []*blocklist.List
-	for _, b := range bs {
-		l, err := loadList(b, false)
-		if err != nil {
-			return nil, err
+	load := func(cs []blocklistConf, allow bool) (ls []*blocklist.List) {
+		for _, b := range cs {
+			l, err := loadList(b, allow)
+			if err != nil {
+				bad.add(b, l != nil, err)
+			}
+			if l != nil {
+				ls = append(ls, l)
+			}
 		}
-		lists = append(lists, l)
+		return ls
 	}
 	var names []string
 	for _, a := range allow {
@@ -524,19 +601,8 @@ func buildFilter(bs []blocklistConf, allow []string, allowLists []blocklistConf)
 			names = append(names, n)
 		}
 	}
-	f := blocklist.NewFilter(map[string][]*blocklist.List{filterLevel: lists}, names)
-	var al []*blocklist.List
-	for _, b := range allowLists {
-		l, err := loadList(b, true)
-		if errors.Is(err, blocklist.ErrEmpty) || errors.Is(err, os.ErrNotExist) {
-			continue // an empty or missing allowlist allows nothing; it must not stop the filter
-		}
-		if err != nil {
-			return nil, err
-		}
-		al = append(al, l)
-	}
-	return f.WithAllowLists(al), nil
+	f := blocklist.NewFilter(map[string][]*blocklist.List{filterLevel: load(bs, false)}, names)
+	return f.WithAllowLists(load(allowLists, true))
 }
 
 // lists caches parsed blocklists by path: SetRules runs on every rule
@@ -552,32 +618,40 @@ type cachedList struct {
 	l    *blocklist.List
 }
 
+// loadList reads a list. With an error the list is the one read before from
+// this file (a broken download must not switch working protection off), nil
+// if there is none. An empty or missing allowlist is no error (nil, nil): it
+// allows nothing.
 func loadList(b blocklistConf, allow bool) (*blocklist.List, error) {
-	f, err := os.Open(b.Path)
-	if err != nil {
-		return nil, fmt.Errorf("blocklist %s: %w", b.Name, err)
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("blocklist %s: %w", b.Name, err)
+	key, parse := b.Path, blocklist.Parse
+	if allow {
+		key, parse = key+"\x00allow", blocklist.ParseAllow
 	}
 	lists.Lock()
 	defer lists.Unlock()
-	key := b.Path
-	if allow {
-		key += "\x00allow"
+	c, cached := lists.m[key]
+	l, st, err := func() (*blocklist.List, os.FileInfo, error) {
+		f, err := os.Open(b.Path)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil {
+			return nil, nil, err
+		}
+		if cached && c.mod.Equal(st.ModTime()) && c.size == st.Size() && c.l.Name == b.Name {
+			return c.l, st, nil
+		}
+		l, err := parse(b.Name, f)
+		return l, st, err
+	}()
+	if allow && (errors.Is(err, blocklist.ErrEmpty) || errors.Is(err, os.ErrNotExist)) {
+		delete(lists.m, key)
+		return nil, nil
 	}
-	if c, ok := lists.m[key]; ok && c.mod.Equal(st.ModTime()) && c.size == st.Size() && c.l.Name == b.Name {
-		return c.l, nil
-	}
-	parse := blocklist.Parse
-	if allow {
-		parse = blocklist.ParseAllow
-	}
-	l, err := parse(b.Name, f)
 	if err != nil {
-		return nil, fmt.Errorf("blocklist %s: %w", b.Name, err)
+		return c.l, err
 	}
 	if lists.m == nil {
 		lists.m = map[string]cachedList{}
@@ -639,18 +713,19 @@ func (e *Engine) noteBlocked(app, name, level, list string) {
 // routeFor picks the route of a connection: destination rules, then the
 // app's rule, then the default (of the network profile).
 // byDefault: the route is the default, so it changes with the network.
-func (e *Engine) routeFor(app, pinned string, proto int, dst netip.AddrPort, isDNS bool) (route string, byDefault bool) {
+func (e *Engine) routeFor(f *flow, isDNS bool) (route string, byDefault bool) {
 	if !isDNS {
-		if r, _ := e.ruleRoute(app, proto, dst); r != "" {
-			return r, false
+		if r := e.ruleFor(f); r != nil {
+			f.domains = r.domains
+			return r.route, false
 		}
 	}
-	if pinned != "" {
-		return e.pinnedRoute(pinned), false
+	if f.pinned != "" {
+		return e.pinnedRoute(f.pinned), false
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	if r, ok := appRoute(e.apps, app); ok && app != "" {
+	if r, ok := appRoute(e.apps, f.app); ok && f.app != "" {
 		return r, false
 	}
 	return e.def, true
@@ -691,17 +766,20 @@ func (e *Engine) SetSystemDNS(a netip.Addr) {
 			e.baseDirect = a
 		}
 	}
-	link, ssid, mac := e.link, e.ssid, e.gwMAC
 	e.mu.Unlock()
 	e.logf("network DNS %s", a)
-	e.SetNetworkMAC(link, ssid, mac) // applies it, cuts direct DNS flows of the old server
+	e.setNetwork(nil) // applies it, cuts direct DNS flows of the old server
 }
 
 // NetworkChanged re-opens the WireGuard sockets after the physical network
 // changed (Wi-Fi <-> mobile data): sockets of the old network do not move
-// along, so tunnels would stall until the next restart.
+// along, so tunnels would stall until the next restart. Tunnels that failed
+// to start are tried again (retry.go).
 func (e *Engine) NetworkChanged() {
-	for _, t := range e.tunnels {
+	defer e.kickRetry()
+	// the snapshot: slots are swapped meanwhile (on demand). A tunnel closed
+	// under our hands is fine, its device ignores the rebind.
+	for _, t := range e.allTunnels() {
 		if t.isOVPN() {
 			if ot := t.ovpnTunnel(); ot != nil {
 				ot.NetworkChanged()
@@ -727,14 +805,8 @@ func (e *Engine) NetworkChanged() {
 // timeout (15-30 s). Down/Up drops the keys; a new handshake follows at once
 // (keepalive) or with the first packet.
 func (e *Engine) Resumed() {
-	e.tunMu.RLock()
-	ts := make([]*wgTunnel, 0, len(e.tunnels))
-	for _, t := range e.tunnels {
-		ts = append(ts, t)
-	}
-	e.tunMu.RUnlock()
 	n := 0
-	for _, t := range ts {
+	for _, t := range e.allTunnels() {
 		if t.isOVPN() || t.isTor() || t.dev == nil {
 			continue
 		}
@@ -750,16 +822,19 @@ func (e *Engine) Resumed() {
 		}
 		n++
 	}
+	e.kickRetry()
 	e.logf("resumed from sleep: %d tunnel(s) start new sessions", n)
 }
 
 // SetPanic blocks everything at once, running connections included.
 func (e *Engine) SetPanic(on bool) {
 	e.ov.SetPanic(on)
+	e.panicChanged()
 	if on {
 		n := e.cut(func(*flow) bool { return true })
 		e.logf("panic: everything blocked, %d connections cut", n)
 	} else {
+		e.afterPause()
 		e.logf("panic lifted")
 	}
 }
@@ -801,9 +876,11 @@ func (e *Engine) ResetStats() error { return e.book.Reset() }
 // Stop ends everything; the Engine cannot be started again.
 func (e *Engine) Stop() {
 	e.stop.Do(func() {
+		e.endPauses()
 		if e.stopHealth != nil {
 			e.stopHealth()
 			<-e.healthDone
+			<-e.retryDone
 		}
 		e.actMu.Lock()
 		if e.passTimer != nil {
@@ -851,6 +928,9 @@ func (e *Engine) TorStart(name string) string {
 }
 
 func (e *Engine) closeTunnels() {
+	e.tunMu.Lock()
+	e.closed = true
+	e.tunMu.Unlock()
 	for _, t := range e.allTunnels() {
 		t.close()
 	}
@@ -869,6 +949,7 @@ type tunnelStatus struct {
 	RX        int64              `json:"rx"`
 	TX        int64              `json:"tx"`
 	Health    health.Report      `json:"health"`
+	Pause     *pauseStatus       `json:"pause,omitempty"` // tunnels with a pause rule (pause.go)
 }
 
 type status struct {
@@ -883,6 +964,8 @@ type status struct {
 	Override override.Status          `json:"override"`
 	Network  string                   `json:"network"` // matching profile, "" = none
 	Default  string                   `json:"default"` // default route now (with the profile)
+	// FilterErrors: DNS filter lists that could not be read (skipped, or "old").
+	FilterErrors []listError `json:"filter_errors,omitempty"`
 }
 
 // History returns the traffic and DNS-block history for a range ("1h", "24h",
@@ -901,7 +984,12 @@ func (e *Engine) Status() string {
 	}
 	sort.Slice(st.Tunnels, func(i, j int) bool { return st.Tunnels[i].Name < st.Tunnels[j].Name }) // map order: cards would jump
 	e.mu.RLock()
-	st.Network, st.Default = e.netName, e.def
+	st.Network, st.Default, st.FilterErrors = e.netName, e.def, e.listErrs
+	for i := range st.Tunnels {
+		if p, ok := e.pauseState[st.Tunnels[i].Name]; ok {
+			st.Tunnels[i].Pause = &p
+		}
+	}
 	for i := len(e.recent) - 1; i >= 0; i-- {
 		st.DNSRecent = append(st.DNSRecent, e.recent[i])
 	}
@@ -917,7 +1005,8 @@ func (e *Engine) logf(f string, a ...any) {
 }
 
 // CheckWireGuard validates a wg-quick file (import in an app) and returns
-// a short JSON summary: addresses, DNS, endpoints.
+// a short JSON summary: addresses, DNS, endpoints, allowed (the ranges behind
+// the tunnel, AllowedIPs).
 func CheckWireGuard(conf string) (string, error) {
 	c, err := parseWG(conf)
 	if err != nil {
@@ -933,12 +1022,16 @@ func CheckWireGuard(conf string) (string, error) {
 		Addresses []string `json:"addresses"`
 		DNS       []string `json:"dns"`
 		Endpoints []string `json:"endpoints"`
+		Allowed   []string `json:"allowed"`
 	}{DNS: c.DNS}
 	for _, a := range c.Addresses {
 		sum.Addresses = append(sum.Addresses, a.String())
 	}
 	for _, p := range c.Peers {
 		sum.Endpoints = append(sum.Endpoints, p.Endpoint)
+		for _, a := range p.AllowedIPs {
+			sum.Allowed = append(sum.Allowed, a.String())
+		}
 	}
 	b, _ := json.Marshal(sum)
 	return string(b), nil

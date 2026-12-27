@@ -1,13 +1,15 @@
 package splitstack
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"sync"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"golang.zx2c4.com/wireguard/conn"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 )
 
@@ -50,6 +52,9 @@ func (b *tunnelBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 		}
 		fns = append(fns, func(bufs [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
 			n, a, err := c.ReadFrom(bufs[0])
+			if err == io.EOF { // closed; with another error than this one wireguard-go tries on for 3 s
+				return 0, net.ErrClosed
+			}
 			if err != nil {
 				return 0, err
 			}
@@ -129,7 +134,7 @@ func (b *tunnelBind) Send(bufs [][]byte, ep conn.Endpoint) error {
 
 // newWGVia starts WireGuard tunnel t inside its carrier t.Via (a WireGuard
 // tunnel that is up; carriers start first and never sleep, see onDemandEligible).
-func (e *Engine) newWGVia(t tunnelConf, mtu int) (*wgTunnel, error) {
+func (e *Engine) newWGVia(ctx context.Context, t tunnelConf, mtu int) (*wgTunnel, error) {
 	outer := e.tunnel(t.Via)
 	if outer == nil || outer.isOVPN() || outer.tsType || outer.torType {
 		return nil, errors.New("via: " + t.Via + " is not a WireGuard tunnel here")
@@ -147,7 +152,7 @@ func (e *Engine) newWGVia(t tunnelConf, mtu int) (*wgTunnel, error) {
 			}
 		}
 	}
-	wt, err := newWGTunnel(t.Name, t.Conf, e.resolver(), b, nil, mtu-wgViaOverhead)
+	wt, err := newWGTunnel(ctx, t.Name, t.Conf, e.resolver(), b, nil, mtu-wgViaOverhead, e.disguise(t.Name, t.Disguise))
 	if wt != nil {
 		wt.viaName = t.Via
 	}

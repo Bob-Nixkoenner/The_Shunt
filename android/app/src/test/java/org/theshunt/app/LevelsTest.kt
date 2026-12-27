@@ -20,7 +20,7 @@ class LevelsTest {
 
     @Test
     fun table() {
-        for (k in listOf("tor.add", "tor.bridges", "tor.newnym", "tor.emergency", "tor.client", "tunnel.multihop", "apps.netprofiles", "dns.servers", "checks.notes")) {
+        for (k in listOf("tor.add", "tor.bridges", "tor.newnym", "tor.emergency", "tor.client", "tunnel.multihop", "tunnel.disguise", "apps.netprofiles", "dns.servers", "checks.notes")) {
             assertFalse(k, Levels.shows(k, Level.Simple))
             assertTrue(k, Levels.shows(k, Level.Pro))
             assertTrue(k, Levels.shows(k, Level.Opsec))

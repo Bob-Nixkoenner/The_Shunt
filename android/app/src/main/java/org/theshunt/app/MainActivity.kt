@@ -111,7 +111,7 @@ private fun App() {
     val ctx = LocalContext.current
     var settings by remember { mutableStateOf(Store.load(ctx)) }
     var tab by remember { mutableIntStateOf(0) }
-    val showPorts = settings.shows("tab.ports") || settings.tunnels.any { it.inbound.isNotEmpty() }
+    val showPorts = settings.shows("tab.ports") || settings.tunnels.any { it.inbound.isNotEmpty() } || settings.destRules.isNotEmpty() || settings.pauses.isNotEmpty()
     if (tab > (if (showPorts) 5 else 4)) tab = 0
     var message by remember { mutableStateOf<String?>(null) }
     val status by rememberStatus()
@@ -163,7 +163,7 @@ private fun App() {
                     0 -> StatusScreen(settings, status, update) { message = it }
                     1 -> TunnelsScreen(settings, update) { message = it }
                     2 -> AppsScreen(settings, update)
-                    3 -> PortsScreen(settings, update) { message = it }
+                    3 -> PortsScreen(settings, update, status) { message = it }
                     4 -> FilterScreen(settings, update, status) { message = it }
                     5 -> SettingsScreen(settings, update)
                 }
@@ -180,10 +180,14 @@ private fun App() {
 private fun Header(status: JSONObject?, band: Boolean = false) {
     val c = LocalShunt.current
     val running by VpnState.running.collectAsStateWithLifecycle()
+    val blocked by VpnState.blocked.collectAsStateWithLifecycle()
     val lockdown by VpnState.lockdown.collectAsStateWithLifecycle()
-    val ov = status?.optJSONObject("override")
-    val panic = ov?.optBoolean("panic") ?: false
-    val passLeft = ov?.optLong("pass_left") ?: 0L
+    val passLeft = status?.optJSONObject("override")?.optLong("pass_left") ?: 0L
+    val ctx = LocalContext.current
+    val panicOn by Panic.on.collectAsStateWithLifecycle()
+    val panicState by Panic.state.collectAsStateWithLifecycle()
+    // panic with the VPN not allowed yet: Android asks, then it starts blocked
+    val askVpn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { Panic.turnOn(ctx) }
     Column(Modifier.background(c.bg).statusBarsPadding()) {
         if (band) Text(
             T(Level.Opsec.label).uppercase(), Modifier.fillMaxWidth().background(c.accent).padding(vertical = 2.dp)
@@ -199,8 +203,13 @@ private fun Header(status: JSONObject?, band: Boolean = false) {
             val big = bigFont()
             val pill: @Composable () -> Unit = {
                 when {
+                    panicOn -> when (panicState) {
+                        PanicLogic.State.ACTIVE -> Pill("PANIC", Tone.Bad)
+                        PanicLogic.State.NOT_BLOCKING -> Pill("NOT blocked", Tone.Warn)
+                        else -> Pill("starting", Tone.Warn)
+                    }
+                    blocked -> Pill("blocked", Tone.Bad)
                     !running -> Pill("off")
-                    panic -> Pill("PANIC", Tone.Bad)
                     passLeft > 0 -> Pill(T("PASS {time}", "time" to "%d:%02d".format(passLeft / 60, passLeft % 60)), Tone.Bad)
                     !lockdown -> Pill("no kill switch", Tone.Warn)
                     else -> Pill("protected", Tone.Ok)
@@ -216,11 +225,11 @@ private fun Header(status: JSONObject?, band: Boolean = false) {
                 pill()
             }
             Spacer(Modifier.width(8.dp))
-            if (running) {
-                ShuntButton(if (panic) T("Release") else T("PANIC"), {
-                    VpnState.engine?.setPanic(!panic)
-                }, kind = Tone.Bad)
-            }
+            // on at once; off only through the release, which asks for the phone's PIN
+            ShuntButton(if (panicOn) T("Release") else T("PANIC"), {
+                if (Panic.on.value) ctx.startActivity(Panic.release(ctx))
+                else if (Panic.turnOn(ctx) == PanicLogic.State.NOT_BLOCKING) runCatching { VpnService.prepare(ctx) }.getOrNull()?.let { askVpn.launch(it) }
+            }, kind = Tone.Bad)
         }
         HorizontalDivider(color = if (band) c.accent else c.line)
     }
@@ -231,6 +240,7 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
     val ctx = LocalContext.current
     val c = LocalShunt.current
     val running by VpnState.running.collectAsStateWithLifecycle()
+    val blocked by VpnState.blocked.collectAsStateWithLifecycle()
     val error by VpnState.error.collectAsStateWithLifecycle()
     val lockdown by VpnState.lockdown.collectAsStateWithLifecycle()
     val privateDns by VpnState.privateDns.collectAsStateWithLifecycle()
@@ -257,7 +267,8 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
         if (intent != null) askVpn.launch(intent) else ShuntVpnService.start(ctx)
     }
     val ov = status?.optJSONObject("override")
-    val panic = ov?.optBoolean("panic") ?: false
+    val panic by Panic.on.collectAsStateWithLifecycle()
+    val panicState by Panic.state.collectAsStateWithLifecycle()
     val passLeft = ov?.optLong("pass_left") ?: 0L
 
     Column(
@@ -265,13 +276,31 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
         verticalArrangement = Arrangement.spacedBy(Gap.sections),
     ) {
         error?.let { Banner("VPN error", it, bad = true) }
-        if (panic) Banner("Panic", "Everything is blocked, running connections were cut.", bad = true)
+        if (blocked) Banner(
+            "No internet: everything is blocked",
+            "The VPN could not start. So that nothing gets out unprotected, all apps stay offline until it runs. Fix the cause and try again, or switch the VPN off (without Android's own block, apps then go out unprotected).",
+            bad = true,
+        ) { ShuntLink("Try again", { start() }) }
+        if (panic) when (panicState) {
+            PanicLogic.State.ACTIVE -> Banner("Panic", "Everything is blocked, running connections were cut. Only the phone's PIN, pattern or password lifts it.", bad = true) {
+                if (!lockdown) {
+                    Hint("Android's own block is off.")
+                    Hint(PANIC_LIMITS)
+                    ShuntLink("Open VPN settings", { ctx.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) })
+                }
+            }
+            PanicLogic.State.NOT_BLOCKING -> Banner(
+                "Panic is on, but NOTHING is blocked",
+                "The VPN does not run: Android has not allowed it, another VPN app took over, or the start failed.", bad = true,
+            ) { ShuntLink("Block now", { start() }) }
+            else -> Banner("Panic", "The VPN starts and blocks everything.", bad = true)
+        }
         else if (passLeft > 0) Banner(
             "Pass – unprotected",
             "Everything goes direct: your real IP, no tunnels, no blocks, no DNS filter. Connections opened meanwhile are cut when it ends.",
             bad = true,
         ) { ShuntLink("End pass now", { VpnState.engine?.pass(0) }) }
-        if (running && !lockdown) {
+        if (running && !lockdown && !panic) {
             // the only real kill switch on Android is the system's: without
             // it, apps get out unprotected while the VPN (re)starts or crashes
             Banner(
@@ -308,24 +337,27 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
         Section("VPN") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = Gap.beside)) {
-                    Text(if (running) T("On") else T("Off"), fontWeight = FontWeight.Bold, color = c.text)
+                    Text(if (blocked) T("Blocked") else if (running) T("On") else T("Off"), fontWeight = FontWeight.Bold, color = c.text)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(T("default route ").trim(), Modifier.align(Alignment.CenterVertically), color = c.muted, fontSize = 13.sp)
                         RouteTag(settings.defaultRoute, Modifier.align(Alignment.CenterVertically))
                     }
                 }
                 Switch(
-                    checked = running,
-                    onCheckedChange = { on -> if (!on) ShuntVpnService.stop(ctx) else start() },
+                    checked = running || blocked, // blocked: the TUN is up, switching off must work
+                    onCheckedChange = { on -> if (on) start() else if (panic) ctx.startActivity(Panic.release(ctx)) else ShuntVpnService.stop(ctx) },
                     colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.accentInk),
                 )
             }
             if (running) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Gap.buttons)) {
-                    ShuntButton(
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Gap.buttons), verticalArrangement = Arrangement.spacedBy(Gap.buttons)) {
+                    if (!panic) ShuntButton(
                         if (passLeft > 0) T("End pass") else T("Pass 5 min"),
                         { if (passLeft > 0) VpnState.engine?.pass(0) else confirmPass = true },
                     )
+                    // for changed tunnels: the service swaps the TUN without a gap, off and on again leaves one.
+                    // During panic too: the new engine starts in panic
+                    ShuntButton("Restart", { ShuntVpnService.start(ctx) })
                 }
                 status?.let {
                     Hint(T("Connections {flows} · blocked {blocked} · DNS names filtered {names}", "flows" to it.optLong("flows"), "blocked" to it.optLong("blocked"), "names" to it.optLong("dns_blocked")))
@@ -351,7 +383,7 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
             }
         }
 
-        if (running) {
+        if (running && !panic) {
             Section("Leak test", action = {
                 ShuntButton(if (leakRunning) T("Running…") else if (leak == null) T("Run") else T("Run again"), {
                     leakRunning = true
@@ -416,12 +448,15 @@ private fun TunnelCard(t: JSONObject, st: JSONObject, history: History? = null, 
             androidx.compose.material3.LinearProgressIndicator(progress = { boot / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = LocalShunt.current.accent)
             KV("Tor", "$boot %")
         }
+        if (t.optJSONObject("pause")?.optString("state") == "paused") Hint("Not needed at home: traffic for this tunnel goes direct here.")
         if (asleep) Hint("Not used right now – saves battery. Connects when an app needs it.")
         else if (torStarting) Unit
         else if (!up) KV("error", t.optString("error"), valueColor = LocalShunt.current.bad)
         else {
             val hs = t.optLong("handshake")
             if (t.optString("type") != "tor") KV("handshake", if (hs == 0L) T("never") else T("{n}s ago", "n" to (st.optLong("time") - hs)))
+            // the text of api.WireGuardBlocked (desktop)
+            if (h?.optBoolean("maybe_blocked") == true) Hint(T("Tunnel “{tunnel}”: the server does not answer although the network works. This network possibly blocks WireGuard or UDP (or the server is off). What can help: port 443/udp at the server, OpenVPN over TCP, or Tor.", "tunnel" to t.getString("name")))
             val ms = h?.optLong("latency_ms") ?: 0
             val loss = ((h?.optDouble("loss") ?: 0.0) * 100).toInt()
             if (ms > 0) KV("latency", "$ms ms" + if (loss > 0) T(" · {n} % lost", "n" to loss) else "")
@@ -533,6 +568,11 @@ private fun LeakRow(r: JSONObject) {
     }
 }
 
+/** The one file error of the core a user can act on, translated; the others stay English. */
+private fun fileError(s: String?): String? =
+    Regex("""This file needs an AmneziaWG server \((.*)\)\. The Shunt cannot do that yet\.""").find(s ?: "")
+        ?.let { T("This file needs an AmneziaWG server ({keys}). The Shunt cannot do that yet.", "keys" to it.groupValues[1]) } ?: s
+
 @Composable
 private fun TunnelsScreen(settings: Settings, update: (Settings) -> Unit, say: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -567,7 +607,7 @@ private fun TunnelsScreen(settings: Settings, update: (Settings) -> Unit, say: (
                 else save(t, if (removed > 0) T(" {n} unsafe lines (scripts etc.) were removed.", "n" to removed) else "")
             }
         } catch (e: Exception) {
-            say(T("Not a usable {type} config: {error}", "type" to (if (wg) "WireGuard" else "OpenVPN"), "error" to e.message))
+            say(T("Not a usable {type} config: {error}", "type" to (if (wg) "WireGuard" else "OpenVPN"), "error" to fileError(e.message)))
         }
     }
     val scope = rememberCoroutineScope()
@@ -653,6 +693,15 @@ private fun TunnelsScreen(settings: Settings, update: (Settings) -> Unit, say: (
                             KV("endpoint", list("endpoints"), mono = true)
                             list("dns").takeIf { d -> d.isNotEmpty() }?.let { d -> KV("DNS", d, mono = true) }
                         }
+                        if (t.isWireGuard && !t.locked && (t.disguise || settings.shows("tunnel.disguise"))) SwitchRow(
+                            "Disguise the WireGuard start (experimental)", t.disguise,
+                            { on ->
+                                update(settings.copy(tunnels = settings.tunnels.map { if (it.name == t.name) it.copy(disguise = on) else it }))
+                                say(T("Saved. Restart the VPN to use it."))
+                            },
+                            desc = "Sends filler packets before connecting. Works with normal WireGuard servers. Does not help if the network blocks UDP or the port.",
+                            bold = false,
+                        )
                         // multi-hop: the tunnel reaches its server through a WireGuard tunnel
                         // (one that goes direct itself and does not run through this one)
                         val carriers = settings.tunnels.filter { !it.isOpenVPN && !it.isTor && it.name != t.name && it.via.isEmpty() }
@@ -757,6 +806,8 @@ private fun TunnelsScreen(settings: Settings, update: (Settings) -> Unit, say: (
                         apps = settings.apps.mapValues { (_, r) -> if (r == route) "block" else r },
                         networks = settings.networks.map { if (it.route == route) it.copy(route = "block") else it },
                         mullvadExits = settings.mullvadExits.filter { it.tunnel != t.name },
+                        destRules = settings.destRules.map { if (it.route == route) it.copy(route = "block") else it },
+                        pauses = settings.pauses.filter { it.tunnel != t.name },
                     ))
                     confirmDelete = null
                 }) { Text(T("Delete")) }
@@ -813,6 +864,7 @@ private fun PowerAndDnsSections(settings: Settings, update: (Settings) -> Unit, 
         val missing = Settings.DEFAULT_DNS.filter { it !in settings.dnsServers }
         if (missing.isNotEmpty()) ShuntLink("Add 1.1.1.1 and 8.8.8.8 again", { update(settings.copy(dnsServers = settings.dnsServers + missing)) })
     }
+    ForeignDnsSection(settings, update)
 }
 
 internal class AppEntry(val pkg: String, val label: String, val info: ApplicationInfo, val system: Boolean)
@@ -826,6 +878,15 @@ internal object AppCache {
     @Volatile var apps: List<AppEntry>? = null
     val icons = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(300) {}
     fun clear() { apps = null; icons.evictAll() }
+
+    /** The apps with internet access by name; asks the package manager once. */
+    suspend fun load(ctx: android.content.Context): List<AppEntry> = apps ?: withContext(Dispatchers.IO) {
+        val pm = ctx.packageManager
+        pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            .filter { it.packageName != ctx.packageName && pm.checkPermission(Manifest.permission.INTERNET, it.packageName) == PackageManager.PERMISSION_GRANTED }
+            .map { AppEntry(it.packageName, pm.getApplicationLabel(it).toString(), it, it.flags and ApplicationInfo.FLAG_SYSTEM != 0 && pm.getLaunchIntentForPackage(it.packageName) == null) }
+            .sortedBy { it.label.lowercase() }
+    }.also { apps = it }
 }
 
 @Composable
@@ -836,17 +897,7 @@ private fun AppsScreen(settings: Settings, update: (Settings) -> Unit) {
     var apps by remember { mutableStateOf(AppCache.apps ?: emptyList()) }
     var query by remember { mutableStateOf("") }
     var showSystem by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (AppCache.apps != null) return@LaunchedEffect
-        val list = withContext(Dispatchers.IO) {
-            pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                .filter { it.packageName != ctx.packageName && pm.checkPermission(Manifest.permission.INTERNET, it.packageName) == PackageManager.PERMISSION_GRANTED }
-                .map { AppEntry(it.packageName, pm.getApplicationLabel(it).toString(), it, it.flags and ApplicationInfo.FLAG_SYSTEM != 0 && pm.getLaunchIntentForPackage(it.packageName) == null) }
-                .sortedBy { it.label.lowercase() }
-        }
-        AppCache.apps = list
-        apps = list
-    }
+    LaunchedEffect(Unit) { apps = AppCache.load(ctx) }
     Column(Modifier.padding(Gap.screen), verticalArrangement = Arrangement.spacedBy(Gap.sections)) {
         Section("Where traffic goes") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -908,6 +959,7 @@ private fun AppsScreen(settings: Settings, update: (Settings) -> Unit) {
                         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                             Text(a.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = c.text)
                             Text(a.pkg, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = Mono, fontSize = 11.5.sp, color = c.muted)
+                            if (route != "block") AppDnsChoice(a.label, a.pkg, settings, update) // blocked: no DNS either
                         }
                         if (!big) controls()
                     }
@@ -946,6 +998,7 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
         Section("DNS filter") {
             Hint("Names on these lists get no answer (NXDOMAIN). Per app: Apps → filter. Tap a list's name to see its source.")
             status?.let { Hint(T("{n} names blocked since the VPN started", "n" to it.optLong("dns_blocked"))) }
+            filterErrors(status).forEach { FilterErrorNote(it) }
             val on = Blocklists.ALL.keys.count { it in settings.filterLists }
             Hint(T("{on} of {total} lists on. Big lists (marked) use a lot of mobile data and memory – prefer Wi-Fi.", "on" to on, "total" to Blocklists.ALL.size))
         }
@@ -1009,7 +1062,7 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
 private const val SAME = "same as above"
 
 @Composable
-private fun RoutePicker(current: String, choices: List<String>, onPick: (String) -> Unit) {
+internal fun RoutePicker(current: String, choices: List<String>, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
@@ -1232,6 +1285,8 @@ private fun SettingsScreen(settings: Settings, update: (Settings) -> Unit) {
         if (settings.shows("wifi.list")) Section("Known Wi-Fi networks") { KnownWifiSection(settings, update) }
         DefenseSettingsSection(settings, update)
         AppearanceSection()
+        PanicSection()
+        if (Build.VERSION.SDK_INT >= 33) VpnTileSection()
         PrivacySection()
     }
     if (opsecOn) OpsecOnDialog(settings, onDone = { s -> opsecOn = false; s?.let(update) })

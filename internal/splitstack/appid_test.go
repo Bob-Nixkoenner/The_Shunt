@@ -38,10 +38,10 @@ func TestPinned(t *testing.T) {
 		{`c:\x\curl.exe`, "link:wifi", "link:wifi"},
 		{`c:\x\curl.exe`, "", "block"}, // default
 	} {
-		if got, _ := e.routeFor(c.app, c.pinned, 6, dst, false); got != c.want {
+		if got, _ := e.routeFor(&flow{app: c.app, pinned: c.pinned, proto: 6, dst: dst}, false); got != c.want {
 			t.Errorf("%s pinned %q: %q, want %q", c.app, c.pinned, got, c.want)
 		}
-		if got, _ := e.routeFor(c.app, c.pinned, 17, dst, true); got != c.want { // DNS goes the same way
+		if got, _ := e.routeFor(&flow{app: c.app, pinned: c.pinned, proto: 17, dst: dst}, true); got != c.want { // DNS goes the same way
 			t.Errorf("DNS %s pinned %q: %q, want %q", c.app, c.pinned, got, c.want)
 		}
 	}

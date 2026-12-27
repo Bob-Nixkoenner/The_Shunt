@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Bob-Nixkoenner/the_shunt/internal/health"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/ovpnconf"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/ovpndroid"
 )
@@ -75,6 +76,7 @@ func (e *Engine) startOVPN(t *wgTunnel) error {
 	ot, err := ovpndroid.Start(ovpndroid.Options{
 		Exe: e.ovpnExe, Config: t.ovpnClean, Dir: filepath.Join(e.workDir, "openvpn", t.name),
 		User: t.ovpnConf.User, Pass: t.ovpnConf.Pass, MTU: t.mtu,
+		Up:   func(n *netstack.Net, addrs []netip.Addr) { e.ovpnInbound(t, n, addrs) },
 		Logf: func(f string, a ...any) { e.logf("tunnel "+t.name+": "+f, a...) },
 	})
 	if err != nil {

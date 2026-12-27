@@ -17,10 +17,14 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Bob-Nixkoenner/the_shunt/internal/splitstack"
@@ -40,6 +44,10 @@ type Platform interface {
 	// it), "" if unknown. Called only from the defense worker, never from
 	// the packet path.
 	AppName(uid int) string
+	// BindSocket ties a new socket (fd, not connected yet) to one network, by
+	// the ID given to SetNetworkInfo (Network.fromNetworkHandle(id).bindSocket):
+	// it never uses another one. false: the phone is not on it any more.
+	BindSocket(network int64, fd int) bool
 }
 
 // DNSAddr is the DNS server the VPN announces (VpnService.Builder
@@ -79,6 +87,7 @@ func Start(tunFD int, configJSON string, p Platform) (*Engine, error) {
 	}
 	if p != nil {
 		o.Log = p.Log
+		o.DialOn = dialOn(p)
 		o.Owner = (&ownerLookup{p: p, pause: ownerPause, log: p.Log}).owner
 	}
 	// rests of a crashed run (OpenVPN config, torrc with keys/bridges) and
@@ -96,7 +105,8 @@ func Start(tunFD int, configJSON string, p Platform) (*Engine, error) {
 }
 
 // SetRules swaps default route, app rules and DNS filter without restarting
-// (same JSON format; tunnels in it are ignored, new connections only).
+// (same JSON format; tunnels in it are ignored). Running connections whose
+// route changed are cut.
 func (e *Engine) SetRules(configJSON string) error { return e.e.SetRules(configJSON) }
 
 // Status returns the state as JSON.
@@ -134,6 +144,53 @@ func SetTimezone(name string) error {
 // network profile ("" = none). Call it on every network change, after
 // NetworkChanged.
 func (e *Engine) SetNetwork(link, ssid string) string { return e.e.SetNetwork(link, ssid) }
+
+// SetNetworkInfo is SetNetwork with what tunnels that pause at home need
+// ("pause" in the config): id is Android's handle of the network
+// (Network.getNetworkHandle), routes the networks reached there without the
+// default route ("192.168.178.0/24 fd00::/64"), key anything that changes with
+// the network's addresses and gateways.
+func (e *Engine) SetNetworkInfo(id int64, link, ssid, routes, key string) string {
+	n := splitstack.NetInfo{ID: id, Link: link, SSID: ssid, Key: key}
+	for _, r := range strings.Fields(routes) {
+		if p, err := netip.ParsePrefix(r); err == nil && p.Bits() > 0 {
+			n.Routes = append(n.Routes, p.Masked())
+		}
+	}
+	return e.e.SetNetworkInfo(n)
+}
+
+// CheckHome asks the server of a WireGuard file once whether it answers at
+// endpoint ("192.168.178.2:51820") on the Wi-Fi of now. JSON: {"state":
+// "paused" (it does) | "no_answer" | "slow" | "elsewhere" | "other_net" |
+// "panic" | "unsupported" | "bad_endpoint" | "checking" (moved meanwhile),
+// "ms": time}. Takes up to a second or two.
+func (e *Engine) CheckHome(tunnel, conf, endpoint string) string {
+	state, ms := e.e.CheckHome(tunnel, conf, endpoint)
+	b, _ := json.Marshal(map[string]any{"state": state, "ms": ms})
+	return string(b)
+}
+
+// NetworkLost is called at once when the network with this id is gone or no
+// longer the one in use; SetNetworkInfo follows when the next one has settled.
+func (e *Engine) NetworkLost(id int64) { e.e.NetworkLost(id) }
+
+// dialOn opens sockets that only use one network (splitstack.Options.DialOn).
+func dialOn(p Platform) func(ctx context.Context, id int64, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, id int64, network, addr string) (net.Conn, error) {
+		d := net.Dialer{Control: func(_, _ string, c syscall.RawConn) error {
+			ok := false
+			if err := c.Control(func(fd uintptr) { ok = p.BindSocket(id, int(fd)) }); err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("the phone has left this network")
+			}
+			return nil
+		}}
+		return d.DialContext(ctx, network, addr)
+	}
+}
 
 // SetPanic blocks everything at once, running connections included.
 func (e *Engine) SetPanic(on bool) { e.e.SetPanic(on) }
@@ -190,7 +247,7 @@ func (e *Engine) Stop() {
 }
 
 // CheckWireGuard validates a wg-quick file (import) and returns a short JSON
-// summary: addresses, DNS, endpoints.
+// summary: addresses, DNS, endpoints, allowed (the ranges behind the tunnel).
 func CheckWireGuard(conf string) (string, error) { return splitstack.CheckWireGuard(conf) }
 
 // CheckOpenVPN validates a .ovpn file for import: JSON with "remotes",

@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/miekg/dns"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
-// wgDNSLog is a WireGuard peer whose 10.9.0.1:53 answers every A query
+// wgDNSLog is a WireGuard peer whose 10.9.0.1:53 (UDP and TCP) answers every A query
 // with 192.0.2.<id> and records the names it was asked.
 func wgDNSLog(t *testing.T, id byte) (conf string, asked func() []string) {
 	t.Helper()
@@ -42,7 +42,8 @@ func wgDNSLog(t *testing.T, id byte) (conf string, asked func() []string) {
 	var mu sync.Mutex
 	var names []string
 	u, _ := snet.ListenUDPAddrPort(netip.MustParseAddrPort("10.9.0.1:53"))
-	go dns.ActivateAndServe(nil, u, dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+	l, _ := snet.ListenTCPAddrPort(netip.MustParseAddrPort("10.9.0.1:53"))
+	h := dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
 		if n := strings.TrimSuffix(q.Question[0].Name, "."); n != "" { // "": the health probe
 			mu.Lock()
 			names = append(names, n)
@@ -52,7 +53,9 @@ func wgDNSLog(t *testing.T, id byte) (conf string, asked func() []string) {
 		r.SetReply(q)
 		r.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.IPv4(192, 0, 2, id)}}
 		w.WriteMsg(r)
-	}))
+	})
+	go dns.ActivateAndServe(nil, u, h)
+	go dns.ActivateAndServe(l, nil, h)
 	b64 := func(k wgtypes.Key) string { return base64.StdEncoding.EncodeToString(k[:]) }
 	spub := spriv.PublicKey()
 	conf = fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = 10.9.0.3/32\nDNS = 10.9.0.1\n[Peer]\nPublicKey = %s\nEndpoint = 127.0.0.1:%d\nAllowedIPs = 0.0.0.0/0\n",
@@ -240,7 +243,7 @@ func TestDNSAskersRoute(t *testing.T) {
 	}
 	directMu.Unlock()
 	// the domain rule learned the address: the asker's connection takes the rule's route
-	if r, _ := e.ruleRoute(`c:\lab\labdom.exe`, 6, netip.MustParseAddrPort("192.0.2.2:443")); r != "tunnel:work" {
+	if r, _ := e.routeFor(&flow{app: `c:\lab\labdom.exe`, proto: 6, dst: netip.MustParseAddrPort("192.0.2.2:443")}, false); r != "tunnel:work" {
 		t.Errorf("domain rule address not learned: route %q", r)
 	}
 }

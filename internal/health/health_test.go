@@ -131,3 +131,42 @@ func TestNoHandshake(t *testing.T) {
 		t.Fatalf("after handshake: %+v", r)
 	}
 }
+
+func TestMaybeBlocked(t *testing.T) {
+	t0 := time.Unix(1_800_000_000, 0)
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	var m Monitor
+	m.Observe(time.Time{}, 0, 0, t0)
+	if m.Silent(at(90)) {
+		t.Error("silent without ever sending")
+	}
+	m.Observe(time.Time{}, 0, 148, at(30))
+	m.NetworkWorks(true, at(30))
+	if m.Silent(at(50)) || m.Report(at(50)).MaybeBlocked {
+		t.Error("too early")
+	}
+	if !m.Report(at(70)).MaybeBlocked {
+		t.Error("70 s of trying in a working network: no hint")
+	}
+	if m.NetworkWorks(false, at(75)); m.Report(at(76)).MaybeBlocked {
+		t.Error("hint without a working network")
+	}
+	m.NetworkWorks(true, at(80))
+	if m.Report(at(151)).MaybeBlocked {
+		t.Error("hint although nothing was sent for 2 minutes")
+	}
+	// it worked before; then a network that blocks: only once the handshake is out of date
+	m.Observe(at(200), 500, 700, at(200))
+	for s := 230; s <= 420; s += 30 {
+		m.Observe(at(200), 500, int64(700+s), at(s))
+		m.NetworkWorks(true, at(s))
+		if got, want := m.Report(at(s)).MaybeBlocked, s > 380; got != want {
+			t.Errorf("%d s after the last handshake: %v", s-200, got)
+		}
+	}
+	// an answer ends it
+	m.Observe(at(430), 600, 2000, at(430))
+	if m.Report(at(431)).MaybeBlocked {
+		t.Error("hint on a working tunnel")
+	}
+}

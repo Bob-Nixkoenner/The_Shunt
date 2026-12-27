@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
@@ -70,7 +70,7 @@ func TestWireGuardVia(t *testing.T) {
 	innerBind := &tunnelBind{carrier: outerSrv, v4: netip.MustParseAddr("10.9.0.1")}
 	innerConf, _ := testServer(t, "inner", 51903, innerBind, "10.9.0.1:51903")
 
-	outer, err := newWGTunnel("outer", outerConf, nil, conn.NewDefaultBind(), nil, 1280)
+	outer, err := newWGTunnel(t.Context(), "outer", outerConf, nil, conn.NewDefaultBind(), nil, 1280, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestWireGuardVia(t *testing.T) {
 		t.Fatalf("outer: %s", got)
 	}
 	e := &Engine{tunnels: map[string]*wgTunnel{"outer": outer}}
-	inner, err := e.newWGVia(tunnelConf{Name: "inner", Conf: innerConf, Via: "outer"}, 1280)
+	inner, err := e.newWGVia(t.Context(), tunnelConf{Name: "inner", Conf: innerConf, Via: "outer"}, 1280)
 	if err != nil {
 		t.Fatal(err)
 	}

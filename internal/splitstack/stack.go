@@ -80,15 +80,28 @@ type flow struct {
 	app      string // owner, "" = unknown
 	pinned   string // route the owner was started in ("" = none, see Pinned)
 	route    string
-	pass     bool // direct only because of a pass (override): cut when it ends
+	// want is the route by the rules alone, before panic and pass. When the
+	// rules of now say something else the flow is cut (stale).
+	want string
+	pass bool // direct only because of a pass (override): cut when it ends
 	// byDefault: on the default route (no app or destination rule); cut
 	// when a network profile changes that route
 	byDefault bool
 	// viaLink: the route was link:<kind> (resolved to direct or block when
 	// the flow started); cut when the kind of network changes
 	viaLink string
+	// net: a direct flow that may only use this network (way.net), 0 = any;
+	// homeDNS: the DNS server of a paused tunnel's flow (way.dns)
+	net     int64
+	homeDNS netip.Addr
+	// domains: the names of the domain rule that routed the flow. The rule
+	// keeps applying to it when DNS has forgotten the address meanwhile.
+	domains []string
 	// dnsTried: the DNS server a query to the VPN's DNS address was sent to
 	dnsTried netip.Addr
+	// dnsMode: the app's DNS mode when the flow started, "" = the
+	// destination is no DNS (dnsmode.go)
+	dnsMode string
 }
 
 func (e *Engine) newFlow(proto int, id stack.TransportEndpointID) *flow {
@@ -96,18 +109,44 @@ func (e *Engine) newFlow(proto int, id stack.TransportEndpointID) *flow {
 	if e.o.Owner != nil {
 		f.pinned, f.app = splitPinned(e.o.Owner(proto, f.src, f.dst))
 	}
-	normal, byDefault := e.routeFor(f.app, f.pinned, proto, f.dst, f.isDNS(e))
+	now := time.Now()
+	e.setDNSMode(f, now) // before the route: it decides what is a DNS query
+	e.decide(f)
+	f.route = e.ov.Route(f.want, now)
+	f.pass = f.pass || (f.route == RouteDirect && f.want != RouteDirect)
+	if f.dnsRefused() {
+		f.route = RouteBlock
+	}
+	e.flows.Add(1)
+	return f
+}
+
+// decide sets the flow's route by the rules of now (want and what goes with it).
+func (e *Engine) decide(f *flow) {
+	route, byDefault := e.routeFor(f, f.isDNS(e))
 	if byDefault && f.app == "" && f.pinned == "" && e.o.Owner != nil && e.dropUnknown() {
 		// owner unknown (lookup failed): the default could be the wrong
 		// route for this app, e.g. direct for an app with a tunnel rule
-		normal, byDefault = RouteBlock, false
+		route, byDefault = RouteBlock, false
 	}
 	f.byDefault = byDefault
-	normal, f.viaLink = e.resolveLink(normal)
-	f.route = e.ov.Route(normal, time.Now())
-	f.pass = f.route == RouteDirect && normal != RouteDirect
-	e.flows.Add(1)
-	return f
+	w := e.resolve(route)
+	f.want, f.viaLink, f.net, f.homeDNS = w.route, w.link, w.net, w.dns
+}
+
+// stale: the rules changed since the flow started, it would go another way
+// now. Checked for running flows on every change (cut), and once more after
+// track: a change while the flow was being dialled did not see it yet.
+func (e *Engine) stale(f *flow) bool {
+	if f.want == "" {
+		return false // no rule sent it anywhere, e.g. a connection from inside a tunnel
+	}
+	if e.dnsStale(f) {
+		return true
+	}
+	now := *f
+	e.decide(&now)
+	return now.want != f.want || now.net != f.net || now.homeDNS != f.homeDNS
 }
 
 // track registers a running flow so panic (and the end of a pass) can cut
@@ -119,6 +158,13 @@ func (e *Engine) track(f *flow, conns ...net.Conn) func() {
 	}
 	e.active[f] = conns
 	e.actMu.Unlock()
+	// panic came while this flow was still dialing: SetPanic did not see it
+	// (a blocked flow has no way out; it only answers DNS with REFUSED)
+	if f.route != RouteBlock && e.ov.Panicking() {
+		for _, c := range conns {
+			c.Close()
+		}
+	}
 	return func() {
 		e.actMu.Lock()
 		delete(e.active, f)
@@ -154,7 +200,7 @@ func (e *Engine) resolveLink(route string) (resolved, kind string) {
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	if e.link == k {
+	if e.link == k && !e.netLost {
 		return RouteDirect, k
 	}
 	return RouteBlock, k
@@ -167,11 +213,18 @@ func (e *Engine) dropUnknown() bool {
 	return e.ownerDrop
 }
 
-func (f *flow) isDNS(e *Engine) bool { return f.dst.Addr() == e.dns && f.dst.Port() == 53 }
+// isDNS: a query for our DNS: to the VPN's DNS address, or to any other
+// server when the app's DNS mode says so.
+func (f *flow) isDNS(e *Engine) bool {
+	return f.dst.Port() == 53 && (f.dst.Addr() == e.dns || f.dnsMode == DNSRedirect || f.dnsMode == DNSBlock)
+}
 
 // dial opens the outgoing side of a flow on its route. Unknown or broken
 // tunnels block: nothing falls back to direct.
 func (e *Engine) dial(ctx context.Context, f *flow) (net.Conn, error) {
+	if f.isDNS(e) {
+		return e.dialTo(ctx, f, netip.AddrPortFrom(e.dns, 53)) // whichever server the app asked
+	}
 	return e.dialTo(ctx, f, f.dst)
 }
 
@@ -184,10 +237,10 @@ func (e *Engine) dialTo(ctx context.Context, f *flow, dst netip.AddrPort) (net.C
 	toDNS := dst.Addr() == e.dns && dst.Port() == 53
 	if f.route == RouteDirect {
 		if toDNS {
-			f.dnsTried = e.dnsServers(RouteDirect)[0]
+			f.dnsTried = e.flowDNS(f)[0]
 			dst = netip.AddrPortFrom(f.dnsTried, 53)
 		}
-		c, err := e.o.DialDirect(ctx, map[int]string{6: "tcp", 17: "udp"}[f.proto], dst.String())
+		c, err := e.dialOut(ctx, f.net, map[int]string{6: "tcp", 17: "udp"}[f.proto], dst.String())
 		if err != nil {
 			return nil, err
 		}
@@ -218,26 +271,48 @@ func (e *Engine) dialTo(ctx context.Context, f *flow, dst netip.AddrPort) (net.C
 func (e *Engine) handleTCP(r *tcp.ForwarderRequest) {
 	f := e.newFlow(6, r.ID())
 	e.observeConn(f) // OPUS-REVIEW: hot path, non-blocking send (observe.go)
-	ctx, cancel := context.WithTimeout(context.Background(), dialTimout)
-	out, err := e.dial(ctx, f)
-	cancel()
-	if err != nil {
-		if errors.Is(err, errBlocked) {
-			e.blocked.Add(1)
+	var out net.Conn
+	if !f.isDNS(e) || f.route == RouteBlock { // DNS: each query finds its own way (dnstcp.go)
+		ctx, cancel := context.WithTimeout(context.Background(), dialTimout)
+		var err error
+		out, err = e.dial(ctx, f)
+		cancel()
+		if err != nil {
+			if errors.Is(err, errBlocked) {
+				e.blocked.Add(1)
+			}
+			r.Complete(true) // RST: the app sees "connection refused" at once
+			return
 		}
-		r.Complete(true) // RST: the app sees "connection refused" at once
-		return
 	}
 	var wq waiter.Queue
 	ep, terr := r.CreateEndpoint(&wq)
 	if terr != nil {
-		out.Close()
+		if out != nil {
+			out.Close()
+		}
 		r.Complete(true)
 		return
 	}
 	r.Complete(false)
 	in := gonet.NewTCPConn(&wq, ep)
+	if out == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		st := &dnsStream{Conn: in, cancel: cancel}
+		defer e.track(f, st)()
+		if e.stale(f) { // changed before cut could see the flow
+			st.Close()
+			return
+		}
+		e.relayDNSTCP(ctx, f, st)
+		return
+	}
 	defer e.track(f, in, out)()
+	if e.stale(f) {
+		in.Close()
+		out.Close()
+		return
+	}
 	relayTCP(in, out)
 }
 
@@ -285,12 +360,20 @@ func (e *Engine) handleUDP(r *udp.ForwarderRequest) {
 				e.blocked.Add(1)
 			}
 			if f.isDNS(e) {
-				refuseDNS(in) // answer at once instead of letting the app time out
+				defer e.track(f, in)()
+				if !e.stale(f) {
+					refuseDNS(in) // answer at once instead of letting the app time out
+				}
 			}
 			in.Close()
 			return
 		}
 		defer e.track(f, in, out)()
+		if e.stale(f) { // changed before cut could see the flow
+			in.Close()
+			out.Close()
+			return
+		}
 		if f.isDNS(e) {
 			e.relayDNS(f, in, out)
 			return
@@ -332,8 +415,9 @@ func relayUDP(in, out net.Conn, idle time.Duration) {
 	<-done
 }
 
-// relayDNS is relayUDP for queries to the VPN's DNS address, with the DNS
-// filter: blocked names are answered NXDOMAIN right here.
+// relayDNS is relayUDP for DNS queries (flow.isDNS), with the DNS
+// filter: blocked names are answered NXDOMAIN right here. DNS over TCP goes
+// the same way in dnstcp.go.
 func (e *Engine) relayDNS(f *flow, in, out net.Conn) {
 	done := make(chan struct{})
 	var pending sync.Map // IDs of queries that wait for an answer (dnslist.go)
@@ -363,24 +447,7 @@ func (e *Engine) relayDNS(f *flow, in, out net.Conn) {
 		arrived := time.Now()
 		var q dns.Msg
 		if q.Unpack(buf[:n]) == nil && len(q.Question) == 1 {
-			e.mu.RLock()
-			noDoH := e.blockDoH
-			e.mu.RUnlock()
-			if doh.Unwanted(strings.TrimSuffix(strings.ToLower(q.Question[0].Name), "."), noDoH) {
-				r := new(dns.Msg)
-				r.SetRcode(&q, dns.RcodeNameError)
-				if b, err := r.Pack(); err == nil {
-					in.Write(b)
-				}
-				continue
-			}
-			if list := e.blockedName(f.app, q.Question[0].Name); list != "" {
-				e.dnsBlocked.Add(1)
-				r := new(dns.Msg)
-				r.SetRcode(&q, dns.RcodeNameError)
-				if b, err := r.Pack(); err == nil {
-					in.Write(b)
-				}
+			if e.filterDNS(f, &q, in) {
 				continue
 			}
 			// after the filter: a blocked name never goes out and must not
@@ -395,15 +462,9 @@ func (e *Engine) relayDNS(f *flow, in, out net.Conn) {
 				// so the next ones on this flow do not queue up behind it
 				query, name := append([]byte(nil), buf[:n]...), q.Question[0].Name
 				go func() {
-					if route, r, ok := e.askedRoute(f, name, arrived); ok {
-						if r != nil {
-							e.resolveForRule(f, r, query, in)
-						} else {
-							e.resolveOn(f, route, query, in, nil)
-						}
-						return
+					if !e.resolveAsked(f, name, query, arrived, in) {
+						e.forwardDNS(f, query, in, out, &pending)
 					}
-					e.forwardDNS(f, query, in, out, &pending)
 				}()
 				continue
 			}
@@ -417,13 +478,30 @@ func (e *Engine) relayDNS(f *flow, in, out net.Conn) {
 	<-done
 }
 
+// filterDNS answers a query right here (NXDOMAIN) when its name is on the
+// app's DNS filter or a known DoH endpoint; false: it may go out.
+func (e *Engine) filterDNS(f *flow, q *dns.Msg, in net.Conn) bool {
+	name := q.Question[0].Name
+	e.mu.RLock()
+	noDoH := e.blockDoH
+	e.mu.RUnlock()
+	if !doh.Unwanted(strings.TrimSuffix(strings.ToLower(name), "."), noDoH) {
+		if e.blockedName(f.app, name) == "" {
+			return false
+		}
+		e.dnsBlocked.Add(1)
+	}
+	answerRcode(in, q, dns.RcodeNameError)
+	return true
+}
+
 // forwardDNS sends a query on the flow's own route (out); false if out is gone.
 func (e *Engine) forwardDNS(f *flow, query []byte, in, out net.Conn, pending *sync.Map) bool {
 	if _, err := out.Write(query); err != nil {
 		return false
 	}
 	e.touch(f.route)
-	if f.dnsTried.IsValid() && f.route != RouteBlock && len(e.dnsServers(f.route)) > 1 {
+	if f.dnsTried.IsValid() && f.route != RouteBlock && len(e.flowDNS(f)) > 1 {
 		e.watchDNS(f, append([]byte(nil), query...), f.dnsTried, in, pending)
 	}
 	return true
@@ -464,9 +542,9 @@ func (e *Engine) askedRoute(f *flow, name string, arrived time.Time) (route stri
 		if dr != nil {
 			rt = dr.route
 		} else {
-			rt, _ = e.routeFor(app, pinned, 17, f.dst, true)
+			rt, _ = e.routeFor(&flow{app: app, pinned: pinned, proto: 17, dst: f.dst}, true)
 		}
-		rt, _ = e.resolveLink(rt)
+		rt = e.resolve(rt).route
 		rt = e.ov.Route(rt, time.Now())
 		switch {
 		case rt == f.route:
@@ -479,25 +557,34 @@ func (e *Engine) askedRoute(f *flow, name string, arrived time.Time) (route stri
 	return "", nil, false
 }
 
+// resolveAsked answers a query on the route of the program it was sent for
+// (askedRoute); false: that is the flow's own route.
+func (e *Engine) resolveAsked(f *flow, name string, query []byte, arrived time.Time, in net.Conn) bool {
+	route, r, ok := e.askedRoute(f, name, arrived)
+	switch {
+	case !ok:
+		return false
+	case r != nil:
+		e.resolveForRule(f, r, query, in)
+	default:
+		e.resolveOn(f, route, query, in, nil)
+	}
+	return true
+}
+
 // resolveOn sends one query over route and answers the app (answered, if
 // not nil, sees the answer first). A route that cannot be reached answers
 // SERVFAIL, block REFUSED: the name must not leak out on the app's own route.
 // answered may change the answer and returns true then: the app gets the
 // changed answer.
 func (e *Engine) resolveOn(f *flow, route string, query []byte, in net.Conn, answered func(*dns.Msg) bool) {
-	route, _ = e.resolveLink(route) // link:<kind> is direct or block right now
+	w := e.resolve(route)
 	var q dns.Msg
 	q.Unpack(query)
-	fail := func(rcode int) {
-		m := new(dns.Msg)
-		m.SetRcode(&q, rcode)
-		if b, err := m.Pack(); err == nil {
-			in.Write(b)
-		}
-	}
-	rf := &flow{proto: 17, src: f.src, dst: f.dst, app: f.app, pinned: f.pinned, route: e.ov.Route(route, time.Now())}
+	fail := func(rcode int) { answerRcode(in, &q, rcode) }
+	rf := &flow{proto: f.proto, src: f.src, dst: f.dst, app: f.app, pinned: f.pinned, route: e.ov.Route(w.route, time.Now()), net: w.net, homeDNS: w.dns}
 	ctx, cancel := context.WithTimeout(context.Background(), dialTimout)
-	out, err := e.dial(ctx, rf)
+	out, err := e.dialDNS(ctx, rf, e.dns)
 	cancel()
 	if err != nil {
 		if errors.Is(err, errBlocked) {
@@ -553,10 +640,6 @@ func refuseDNS(in net.Conn) {
 		if q.Unpack(buf[:n]) != nil || q.Response {
 			continue
 		}
-		r := new(dns.Msg)
-		r.SetRcode(&q, dns.RcodeRefused)
-		if b, err := r.Pack(); err == nil {
-			in.Write(b)
-		}
+		answerRcode(in, &q, dns.RcodeRefused)
 	}
 }

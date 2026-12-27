@@ -29,7 +29,11 @@ data class Tunnel(
      * was stored, kept unchanged on every save. conf is empty then; see [locked].
      */
     val sealed: String = "",
+    /** WireGuard: filler packets before each handshake (core: internal/disguise). */
+    val disguise: Boolean = false,
 ) {
+    val isWireGuard get() = type == WIREGUARD
+
     /** The tunnel's keys cannot be read here: the core never gets it, its routes block. */
     val locked get() = sealed.isNotEmpty()
 
@@ -39,6 +43,7 @@ data class Tunnel(
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("conf", conf).put("via", via).apply {
         if (inbound.isNotEmpty()) put("inbound", JSONArray(inbound))
+        if (disguise && isWireGuard) put("disguise", true)
         if (isOpenVPN) put("type", OPENVPN).put("user", user).put("pass", pass)
         if (isTor) put("type", TOR)
     }
@@ -49,6 +54,7 @@ data class Tunnel(
     /** As stored in settings.json: everything but [secretJson] in clear, that one sealed. */
     fun toStoreJson(v: Vault): JSONObject = JSONObject().put("name", name).put("via", via).apply {
         if (inbound.isNotEmpty()) put("inbound", JSONArray(inbound))
+        if (disguise) put("disguise", true)
         if (isOpenVPN) put("type", OPENVPN)
         if (isTor) put("type", TOR)
         put("secret", if (locked) sealed else v.seal(secretJson()))
@@ -73,7 +79,8 @@ data class Tunnel(
          */
         fun fromStoreJson(t: JSONObject, v: Vault?): Tunnel {
             val base = Tunnel(t.getString("name"), "", t.optString("type", WIREGUARD), via = t.optString("via"),
-                inbound = t.optJSONArray("inbound")?.let { a -> (0 until a.length()).map { i -> a.getString(i) } } ?: emptyList())
+                inbound = t.optJSONArray("inbound")?.let { a -> (0 until a.length()).map { i -> a.getString(i) } } ?: emptyList(),
+                disguise = t.optBoolean("disguise"))
             val secret = t.optString("secret")
             if (secret.isEmpty()) return base.copy(conf = t.getString("conf"), user = t.optString("user"), pass = t.optString("pass"))
             val o = v?.open(secret)?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -118,6 +125,9 @@ data class Settings(
     val filterLists: List<String> = Blocklists.DEFAULT,
     /** Apps (package names) whose DNS is not filtered. */
     val unfiltered: Set<String> = emptySet(),
+    /** Apps that ask a DNS server of their own: "allow" or "redirect" (DnsMode.GLOBAL); [appDns]: package name to DnsMode.APP instead. */
+    val dnsMode: String = DnsMode.ALLOW,
+    val appDns: Map<String, String> = emptyMap(),
     /** Tunnels nobody uses are closed (battery) and made again on the first connection. */
     val onDemand: Boolean = true,
     /** DNS servers asked after the route's own one when that does not answer. */
@@ -145,6 +155,10 @@ data class Settings(
     val mullvadExits: List<MullvadExit> = emptyList(),
     /** Names the DNS filter never blocks (Pro): one entry per line, as in a filter list ("||example.com^", "example.com", "@@||example.com^"). */
     val allowText: String = "",
+    /** Address ranges with a route of their own, before the app routes; the first that fits wins, see HomeNet.kt. */
+    val destRules: List<DestRule> = emptyList(),
+    /** Tunnels that are not needed in some Wi-Fi networks. */
+    val pauses: List<TunnelPause> = emptyList(),
 ) {
     /** Whether a part of the app shows in the current level (Levels.TABLE). */
     fun shows(key: String) = Levels.shows(key, level)
@@ -200,7 +214,7 @@ data class Settings(
         }
         val left = tunnels.filter { it.name !in gone }
         if (torAll && tunnels.firstOrNull { it.isTor }?.name in gone) {
-            return copy(tunnels = left, defaultRoute = "block", apps = apps.mapValues { "block" }, networks = emptyList(), torAll = false)
+            return copy(tunnels = left, defaultRoute = "block", apps = apps.mapValues { "block" }, networks = emptyList(), torAll = false, destRules = emptyList(), pauses = emptyList())
         }
         fun r(route: String) = if (route.startsWith("tunnel:") && route.removePrefix("tunnel:") in gone) "block" else route
         return copy(
@@ -208,6 +222,8 @@ data class Settings(
             defaultRoute = r(defaultRoute),
             apps = apps.mapValues { (_, route) -> r(route) },
             networks = networks.map { it.copy(route = r(it.route)) },
+            destRules = destRules.map { it.copy(route = r(it.route)) },
+            pauses = pauses.filter { it.tunnel !in gone },
         )
     }
 
@@ -219,6 +235,8 @@ data class Settings(
         put("direct_dns", directDns)
         put("filter_lists", JSONArray(filterLists))
         put("unfiltered_apps", JSONArray(unfiltered.toList()))
+        put("dns_mode", dnsMode)
+        put("app_dns", JSONObject(appDns)) // by package name; the core gets UIDs, see coreJson
         put("on_demand", onDemand)
         put("dns_servers", JSONArray(dnsServers))
         put("ignore_tunnel_dns", ignoreTunnelDns)
@@ -232,6 +250,9 @@ data class Settings(
         put("opsec_undo", JSONObject(opsecUndo))
         put("defense", defense)
         put("net_classes", JSONObject(netClasses))
+        // the file's (package names); the core gets "rules" and "pause" instead, see coreJson
+        if (destRules.isNotEmpty()) put("dest_rules", JSONArray(destRules.map { it.toJson() }))
+        if (pauses.isNotEmpty()) put("tunnel_pauses", JSONArray(pauses.map { it.toJson() }))
         if (allowText.isNotEmpty()) put("allow_text", allowText) // the file's; the core gets the list file instead, see coreJson
     }
 
@@ -246,14 +267,17 @@ data class Settings(
         }
         val uids = JSONObject()
         for ((pkg, route) in apps) uid(pkg)?.let { uids.put(it.toString(), route) }
+        val dns = JSONObject(DnsMode.byUid(appDns, ::uid))
         val lists = listsJson(ctx, filterLists)
         val tor = tunnels.firstOrNull { it.isTor }
         if (torAll && tor != null) {
-            // everything on the Tor tunnel: the default, every app, no per-network profile
+            // everything on the Tor tunnel: the default, every app, no per-network profile, no
+            // address rule and no pause ("rules" and "pause" are not set here)
             val route = "tunnel:${tor.name}"
             for (k in uids.keys().asSequence().toList()) uids.put(k, route)
             return toJson().put("default", route).put("networks", JSONArray())
                 .put("apps", uids)
+                .put("app_dns", dns)
                 .put("blocklists", lists)
                 .put("unfiltered", JSONArray(unfiltered.mapNotNull { uid(it)?.toString() }))
                 .put("stats_path", java.io.File(ctx.filesDir, "stats.json").path)
@@ -264,7 +288,10 @@ data class Settings(
         }
         return toJson()
             .put("networks", coreNetworks(ctx))
+            .put("rules", HomeNet.rulesJson(destRules, tunnels, ::uid))
+            .put("pause", HomeNet.pausesJson(pauses, tunnels))
             .put("apps", uids)
+            .put("app_dns", dns)
             .put("blocklists", lists)
             .put("unfiltered", JSONArray(unfiltered.mapNotNull { uid(it)?.toString() }))
             .put("stats_path", java.io.File(ctx.filesDir, "stats.json").path)
@@ -333,6 +360,9 @@ data class Settings(
                 directDns = o.optString("direct_dns", "1.1.1.1"),
                 filterLists = strings("filter_lists")?.filter { Blocklists.known(it) } ?: Blocklists.DEFAULT,
                 unfiltered = strings("unfiltered_apps")?.toSet() ?: emptySet(),
+                // unknown values (a newer version's) are dropped: the core refuses them, and the VPN would not start
+                dnsMode = o.optString("dns_mode").takeIf { it in DnsMode.GLOBAL } ?: DnsMode.ALLOW,
+                appDns = o.optJSONObject("app_dns")?.let { u -> u.keys().asSequence().associateWith { u.optString(it) }.filterValues { it in DnsMode.APP } } ?: emptyMap(),
                 onDemand = o.optBoolean("on_demand", true),
                 dnsServers = strings("dns_servers")?.filter { isDnsAddress(it) } ?: DEFAULT_DNS,
                 ignoreTunnelDns = o.optBoolean("ignore_tunnel_dns", false),
@@ -344,6 +374,9 @@ data class Settings(
                 opsecUndo = o.optJSONObject("opsec_undo")?.let { u -> u.keys().asSequence().associateWith { u.optBoolean(it) } } ?: emptyMap(),
                 hiddenWarnings = HiddenWarning.listFrom(o.optJSONArray("hidden_warnings")),
                 allowText = o.optString("allow_text"),
+                // entries the core would refuse are dropped: it would refuse everything, and the VPN would not start
+                destRules = objects(o, "dest_rules").map { DestRule.fromJson(it) }.filter { it.valid },
+                pauses = objects(o, "tunnel_pauses").map { TunnelPause.fromJson(it) }.filter { it.valid },
                 mullvadLogins = MullvadLogin.listFrom(o.optJSONArray("mullvad"), v),
                 mullvadExits = MullvadExit.listFrom(o.optJSONArray("mullvad_exits")),
                 networks = o.optJSONArray("networks")?.let { a ->
@@ -352,6 +385,9 @@ data class Settings(
                 } ?: emptyList(),
             )
         }
+
+        private fun objects(o: JSONObject, key: String): List<JSONObject> =
+            o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 
         /** The public resolvers offered by default (Cloudflare, Google). */
         val DEFAULT_DNS = listOf("1.1.1.1", "8.8.8.8")
@@ -371,6 +407,11 @@ object Store {
 
     /** Before the first unlock after boot (Direct Boot) the app's files are not readable. */
     private fun unlocked(ctx: Context) = ctx.getSystemService(UserManager::class.java)?.isUserUnlocked != false
+
+    /** Whether a tunnel is set up, without opening the keys (the VPN tile asks often). */
+    @Synchronized
+    fun hasTunnels(ctx: Context): Boolean = unlocked(ctx) &&
+        runCatching { (JSONObject(String(file(ctx).readFully())).optJSONArray("tunnels")?.length() ?: 0) > 0 }.getOrDefault(false)
 
     /** The move of clear keys into the vault failed once in this process: not again on every load. */
     @Volatile private var migrationFailed = false
@@ -467,6 +508,8 @@ object Store {
             apps = s.apps.mapValues { (_, route) -> r(route) },
             networks = s.networks.map { it.copy(route = r(it.route)) },
             mullvadExits = s.mullvadExits.map { if (it.tunnel == from) it.copy(tunnel = to) else it },
+            destRules = s.destRules.map { it.copy(route = r(it.route)) },
+            pauses = s.pauses.map { if (it.tunnel == from) it.copy(tunnel = to) else it },
         )
     }
 

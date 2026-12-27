@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/netip"
 
-	"golang.zx2c4.com/wireguard/tun/netstack"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 )
 
 // Options for Start (see ovpndroid.go; Android and Linux only).
@@ -14,6 +14,7 @@ type Options struct {
 	Exe, Config, Dir, User, Pass string
 	MTU                          int
 	Protect                      func(fd int) bool
+	Up                           func(*netstack.Net, []netip.Addr)
 	Logf                         func(format string, args ...any)
 }
 

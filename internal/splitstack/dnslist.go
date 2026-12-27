@@ -92,12 +92,44 @@ func (e *Engine) dnsServers(route string) []netip.Addr {
 	if len(list) == 0 {
 		list = []netip.Addr{netip.MustParseAddr("1.1.1.1")}
 	}
-	if g, ok := e.dnsGood.get(route); ok {
-		if i := slices.Index(list, g); i > 0 {
-			list = slices.Insert(slices.Delete(list, i, i+1), 0, g)
+	return e.dnsGood.first(route, list)
+}
+
+// first puts the server that answered last on the route to the front.
+func (g *dnsGoods) first(route string, list []netip.Addr) []netip.Addr {
+	if a, ok := g.get(route); ok {
+		if i := slices.Index(list, a); i > 0 {
+			list = slices.Insert(slices.Delete(list, i, i+1), 0, a)
 		}
 	}
 	return list
+}
+
+// flowDNS is the servers for the names of a flow: those of its route, but for
+// a paused tunnel's flow the home network's (pause.go) instead of the direct
+// route's own.
+func (e *Engine) flowDNS(f *flow) []netip.Addr {
+	if f.route != RouteDirect || !f.homeDNS.IsValid() {
+		return e.dnsServers(f.route)
+	}
+	e.mu.RLock()
+	extra := e.dnsExtra
+	e.mu.RUnlock()
+	list := []netip.Addr{f.homeDNS}
+	for _, a := range extra {
+		if a != f.homeDNS {
+			list = append(list, a)
+		}
+	}
+	return e.dnsGood.first(f.dnsKey(), list)
+}
+
+// dnsKey: under what the server that answered is remembered.
+func (f *flow) dnsKey() string {
+	if f.route == RouteDirect && f.homeDNS.IsValid() {
+		return f.route + "@" + f.homeDNS.String()
+	}
+	return f.route
 }
 
 // probeDNS asks the servers of a tunnel one after the other until one answers.
@@ -128,12 +160,12 @@ func (e *Engine) watchDNS(f *flow, query []byte, tried netip.Addr, in net.Conn, 
 		if _, ok := pending.Load(q.Id); !ok {
 			return
 		}
-		for _, s := range e.dnsServers(f.route) {
+		for _, s := range e.flowDNS(f) {
 			if s == tried {
 				continue
 			}
 			if e.askDNS(f, s, query, q.Id, in, pending) {
-				e.dnsGood.set(f.route, s)
+				e.dnsGood.set(f.dnsKey(), s)
 				e.logf("dns: %s did not answer, %s did (%s)", tried, s, f.route)
 				return
 			}
@@ -154,30 +186,40 @@ func (e *Engine) watchDNS(f *flow, query []byte, tried netip.Addr, in net.Conn, 
 // askDNS sends one query to server s on the route of f and gives the answer
 // to the app; false if s did not answer in time.
 func (e *Engine) askDNS(f *flow, s netip.Addr, query []byte, id uint16, in net.Conn, pending *sync.Map) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), dnsRetryAfter)
-	defer cancel()
-	out, err := e.dialTo(ctx, f, netip.AddrPortFrom(s, 53))
-	if err != nil {
+	b, ok := e.askServer(context.Background(), f, s, query, id, dnsRetryAfter)
+	if !ok {
 		return false
 	}
+	if _, ok := pending.LoadAndDelete(id); ok {
+		in.Write(b)
+	}
+	return true
+}
+
+// askServer sends one query to server s on the route of f and returns the
+// answer; false if none came within wait or ctx ended.
+func (e *Engine) askServer(ctx context.Context, f *flow, s netip.Addr, query []byte, id uint16, wait time.Duration) ([]byte, bool) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	out, err := e.dialDNS(ctx, f, s)
+	if err != nil {
+		return nil, false
+	}
 	defer out.Close()
-	out.SetDeadline(time.Now().Add(dnsRetryAfter))
+	defer context.AfterFunc(ctx, func() { out.Close() })()
 	if _, err := out.Write(query); err != nil {
-		return false
+		return nil, false
 	}
 	buf := make([]byte, 65535)
 	for {
 		n, err := out.Read(buf)
 		if err != nil {
-			return false
+			return nil, false
 		}
 		var r dns.Msg
 		if r.Unpack(buf[:n]) != nil || r.Id != id {
 			continue
 		}
-		if _, ok := pending.LoadAndDelete(id); ok {
-			in.Write(buf[:n])
-		}
-		return true
+		return buf[:n], true
 	}
 }

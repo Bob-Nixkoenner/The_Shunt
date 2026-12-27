@@ -179,6 +179,17 @@ asks to allow installs from your browser or file manager; the release APK is sig
   only over Wi-Fi). DNS: the DNS server that connection got, or your `dns.direct`
 - **Local network past the tunnel** per tunnel (`allow_lan = true`): printer, NAS and
   router stay reachable for tunnelled apps; only directly attached private networks
+- **Disguise the WireGuard start** per tunnel (`disguise = true`, experimental, off by
+  default): sends filler packets before each handshake, as AmneziaWG clients do towards normal
+  WireGuard servers. Works with normal servers and needs nothing there. It does not help if the
+  network blocks UDP or the port, or looks at every packet; **not tested against real filters**. The
+  values are 6 random packets of 10 to 50 bytes after one STUN packet, or `Jc`, `Jmin`, `Jmax`
+  and `I1` to `I5` of an AmneziaWG file. Files that need an AmneziaWG server (`S1`-`S4`, changed
+  `H1`-`H4`, header protection, random trailers) are refused. On Linux such a tunnel runs in
+  wireguard-go instead of the kernel and can be slower
+- **Hint when a network may block WireGuard**: a tunnel that tries for a minute without an
+  answer while the direct DNS server answers says so, with what can help (port 443/udp at
+  the server, OpenVPN over TCP, Tor). A server that is off looks the same from here
 - **Panic hotkey**: bind `shunt panic on` to a key in your desktop's keyboard settings
   (COSMIC/GNOME: Settings → Keyboard → Custom Shortcuts)
 - **App firewall**: programs without a rule are held when they first go online and you
@@ -300,12 +311,29 @@ No account, no telemetry.
 - **Kill switch**: with Android's "Always-on VPN" and "Block connections without VPN" the
   app tells you when it is missing; the status bar icon shows how many tunnels work.
   Switch both on: without the block, Android itself lets a little past the VPN (DNS for a
-  moment while the VPN starts, apps whose connection was opened before it). With both on,
-  nothing of an app got past the tunnel in our tests (tunnel down, crash, force-stop).
+  moment while the VPN starts, apps whose connection was opened before it).
+- **What the block does not cover**: while no VPN is there (measured after a force-stop of the app),
+  Android keeps TCP and Java name lookups closed, but lookups by native code
+  (`getaddrinfo` without `AI_ADDRCONFIG`, for example `ping`) go out in plain text, all of them,
+  for as long as the VPN is away (Android 15 emulator). This is Android's behaviour and hits other
+  VPN apps too (measured with WG Tunnel). Android's *Private DNS* set to a provider kept the names
+  out of plain text, but lookups then go past The Shunt's DNS filter; how the two get along is not tested.
+- **Crash and restart**: a second small process keeps the VPN interface up when the app's process
+  dies, so everything stays blocked until the VPN runs again. In the lab (Android 15 emulator,
+  32 kills, 10 of them with Android's block, and 5 crashes in native code) it ran again after 0.4
+  to 1.5 seconds (once 4.7), and no lookup or connection got past it; none either in 25 restarts of the
+  VPN. If both processes die at once, the phone is without a VPN until Android starts one of them
+  again: 2 to 17 seconds in the lab, at worst about a minute.
 - **Tunnels on demand** (default): a WireGuard tunnel no app uses is closed after a few
   minutes and made again on the first connection, so it costs no battery while idle.
 - **DNS servers**: a query without an answer is asked of the next server; your own servers
   can be added, and the DNS lines of the tunnels can be ignored.
+- **Apps with their own DNS server** (a built-in 8.8.8.8): allowed by default; per app or for all
+  apps they can be redirected to The Shunt's DNS and filter, or the queries of an app are refused. DNS
+  hidden in ordinary HTTPS is only caught for known providers.
+- **Devices at home** (Ports tab, from Pro on): address ranges, optionally with ports and apps, always go
+  through the tunnel you choose; blocked apps stay blocked. A WireGuard tunnel can pause at home: where
+  its own server answers over the Wi-Fi (no location permission needed); all other tunnels stay on.
 - **Tor** built in (GitHub APK and Play build; the F-Droid build uses Orbot), with bridges.
 - **Levels** Simple, Pro and Max Security; from Pro on, *Known Wi-Fi networks* (Apps tab) give a
   Wi-Fi its own route and DNS filter; only a hash of the name is stored, reading the name needs the
