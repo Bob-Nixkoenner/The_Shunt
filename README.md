@@ -301,7 +301,11 @@ No account, no telemetry.
   app tells you when it is missing; the status bar icon shows how many tunnels work.
   Switch both on: without the block, Android itself lets a little past the VPN (DNS for a
   moment while the VPN starts, apps whose connection was opened before it). With both on,
-  nothing of an app got past the tunnel in our tests (tunnel down, crash, force-stop).
+  nothing of an app got past the tunnel in our tests when a tunnel was down, after a crash and
+  in three VPN restarts. After a force-stop of the app, TCP was blocked, but DNS names looked up
+  through Android's resolver went out in plain text (Android 15 emulator, 2 of 2 runs, seen with
+  `ping` under Chrome's user ID, not yet cross-checked with a real app). WG Tunnel shows the
+  same: it is Android's resolver, not the app.
 - **Tunnels on demand** (default): a WireGuard tunnel no app uses is closed after a few
   minutes and made again on the first connection, so it costs no battery while idle.
 - **DNS servers**: a query without an answer is asked of the next server; your own servers

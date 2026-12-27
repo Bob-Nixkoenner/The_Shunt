@@ -180,6 +180,7 @@ private fun App() {
 private fun Header(status: JSONObject?, band: Boolean = false) {
     val c = LocalShunt.current
     val running by VpnState.running.collectAsStateWithLifecycle()
+    val blocked by VpnState.blocked.collectAsStateWithLifecycle()
     val lockdown by VpnState.lockdown.collectAsStateWithLifecycle()
     val ov = status?.optJSONObject("override")
     val panic = ov?.optBoolean("panic") ?: false
@@ -199,6 +200,7 @@ private fun Header(status: JSONObject?, band: Boolean = false) {
             val big = bigFont()
             val pill: @Composable () -> Unit = {
                 when {
+                    blocked -> Pill("blocked", Tone.Bad)
                     !running -> Pill("off")
                     panic -> Pill("PANIC", Tone.Bad)
                     passLeft > 0 -> Pill(T("PASS {time}", "time" to "%d:%02d".format(passLeft / 60, passLeft % 60)), Tone.Bad)
@@ -231,6 +233,7 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
     val ctx = LocalContext.current
     val c = LocalShunt.current
     val running by VpnState.running.collectAsStateWithLifecycle()
+    val blocked by VpnState.blocked.collectAsStateWithLifecycle()
     val error by VpnState.error.collectAsStateWithLifecycle()
     val lockdown by VpnState.lockdown.collectAsStateWithLifecycle()
     val privateDns by VpnState.privateDns.collectAsStateWithLifecycle()
@@ -265,6 +268,11 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
         verticalArrangement = Arrangement.spacedBy(Gap.sections),
     ) {
         error?.let { Banner("VPN error", it, bad = true) }
+        if (blocked) Banner(
+            "No internet: everything is blocked",
+            "The VPN could not start. So that nothing gets out unprotected, all apps stay offline until it runs. Fix the cause and try again, or switch the VPN off (without Android's own block, apps then go out unprotected).",
+            bad = true,
+        ) { ShuntLink("Try again", { start() }) }
         if (panic) Banner("Panic", "Everything is blocked, running connections were cut.", bad = true)
         else if (passLeft > 0) Banner(
             "Pass – unprotected",
@@ -308,24 +316,27 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
         Section("VPN") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = Gap.beside)) {
-                    Text(if (running) T("On") else T("Off"), fontWeight = FontWeight.Bold, color = c.text)
+                    Text(if (blocked) T("Blocked") else if (running) T("On") else T("Off"), fontWeight = FontWeight.Bold, color = c.text)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(T("default route ").trim(), Modifier.align(Alignment.CenterVertically), color = c.muted, fontSize = 13.sp)
                         RouteTag(settings.defaultRoute, Modifier.align(Alignment.CenterVertically))
                     }
                 }
                 Switch(
-                    checked = running,
+                    checked = running || blocked, // blocked: the TUN is up, switching off must work
                     onCheckedChange = { on -> if (!on) ShuntVpnService.stop(ctx) else start() },
                     colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.accentInk),
                 )
             }
             if (running) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Gap.buttons)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Gap.buttons), verticalArrangement = Arrangement.spacedBy(Gap.buttons)) {
                     ShuntButton(
                         if (passLeft > 0) T("End pass") else T("Pass 5 min"),
                         { if (passLeft > 0) VpnState.engine?.pass(0) else confirmPass = true },
                     )
+                    // for changed tunnels: the service swaps the TUN without a gap, off and on again leaves one.
+                    // Not during panic: the new engine would start without it
+                    if (!panic) ShuntButton("Restart", { ShuntVpnService.start(ctx) })
                 }
                 status?.let {
                     Hint(T("Connections {flows} · blocked {blocked} · DNS names filtered {names}", "flows" to it.optLong("flows"), "blocked" to it.optLong("blocked"), "names" to it.optLong("dns_blocked")))
@@ -1232,6 +1243,7 @@ private fun SettingsScreen(settings: Settings, update: (Settings) -> Unit) {
         if (settings.shows("wifi.list")) Section("Known Wi-Fi networks") { KnownWifiSection(settings, update) }
         DefenseSettingsSection(settings, update)
         AppearanceSection()
+        if (Build.VERSION.SDK_INT >= 33) VpnTileSection()
         PrivacySection()
     }
     if (opsecOn) OpsecOnDialog(settings, onDone = { s -> opsecOn = false; s?.let(update) })

@@ -1,6 +1,11 @@
 {
  "name": "Deutsch",
  "strings": {
+  "The restart failed, the VPN keeps running with the old settings: {error}": "Der Neustart ist gescheitert, das VPN läuft mit den alten Einstellungen weiter: {error}",
+  "No internet: the VPN could not start, everything is blocked. Error: {error}": "Kein Internet: Das VPN konnte nicht starten, alles ist gesperrt. Fehler: {error}",
+  "VPN error": "VPN-Fehler",
+  "No internet: everything is blocked": "Kein Internet: alles ist gesperrt",
+  "The VPN could not start. So that nothing gets out unprotected, all apps stay offline until it runs. Fix the cause and try again, or switch the VPN off (without Android's own block, apps then go out unprotected).": "Das VPN konnte nicht starten. Damit nichts ungeschützt hinausgeht, bleiben alle Apps offline, bis es läuft. Behebe die Ursache und versuche es noch einmal, oder schalte das VPN aus (ohne die Sperre von Android gehen die Apps dann ungeschützt hinaus).",
   "Probing every route (api.ipify.org, api6.ipify.org + Google DNS)...": "Prüfe jeden Weg (api.ipify.org, api6.ipify.org + Google-DNS)...",
   "Asks api.ipify.org and api6.ipify.org (public IPv4 and IPv6) and Google DNS (which resolver) through every route.": "Fragt über jeden Weg api.ipify.org und api6.ipify.org (öffentliche IPv4 und IPv6) und Google-DNS (welcher Resolver).",
   "public IPv6": "öffentliche IPv6",
@@ -1979,6 +1984,17 @@
   "For good": "Dauerhaft",
   "direct (internet, no tunnel), {range}": "direkt (Internet, ohne Tunnel), {range}",
   "local network, {range}": "lokales Netz, {range}",
+  "Failed – no internet": "Fehler – kein Internet",
+  "No tunnel": "Kein Tunnel",
+  "Open the app first": "Erst die App öffnen",
+  "{n} tunnel ready": "{n} Tunnel bereit",
+  "{n} tunnels ready": "{n} Tunnel bereit",
+  "Quick settings tile": "Kachel in den Schnelleinstellungen",
+  "Switches the VPN on and off from the quick settings. Switching off on a locked phone asks to unlock it first.": "Schaltet das VPN in den Schnelleinstellungen ein und aus. Zum Ausschalten muss ein gesperrtes Handy erst entsperrt werden.",
+  "Add tile": "Kachel hinzufügen",
+  "The tile was added.": "Die Kachel wurde hinzugefügt.",
+  "The tile is already there.": "Die Kachel ist schon da.",
+  "The tile was not added. You can add it yourself: open the quick settings, tap the pencil and drag “Shunt VPN” up.": "Die Kachel wurde nicht hinzugefügt. Du kannst sie selbst hinzufügen: Schnelleinstellungen öffnen, auf den Stift tippen und „Shunt VPN“ nach oben ziehen.",
   "direct (no tunnel)": "direkt (ohne Tunnel)",
   "local network": "lokales Netz"
  }

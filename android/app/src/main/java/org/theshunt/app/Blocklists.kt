@@ -202,16 +202,23 @@ object Blocklists {
                     out.write(buf, 0, r)
                 }
             } }
-            try {
-                org.theshunt.mobile.Mobile.checkFilterFile(tmp.path, false)
-            } catch (e: Exception) {
-                throw IllegalStateException(T("This is not a list the filter can read: {error}", "error" to (e.message ?: "?")))
-            }
-            return tmp.renameTo(f)
+            return install(tmp, f) { org.theshunt.mobile.Mobile.checkFilterFile(it.path, false) }
         } finally {
             c.disconnect()
             tmp.delete()
         }
+    }
+
+    /** Puts a downloaded list in the place of the old one, but only if [check] can read it (throws otherwise). [tmp] is gone afterwards. */
+    internal fun install(tmp: File, f: File, check: (File) -> Unit): Boolean = try {
+        try {
+            check(tmp)
+        } catch (e: Exception) {
+            throw IllegalStateException(T("This is not a list the filter can read: {error}", "error" to (e.message ?: "?")))
+        }
+        tmp.renameTo(f)
+    } finally {
+        tmp.delete()
     }
 
     // --- names that are never blocked: the user's text becomes one list file for the core
@@ -246,7 +253,7 @@ object Blocklists {
 
     /**
      * Downloads missing and day-old lists; an old copy is kept if the
-     * download fails. Returns whether any list changed.
+     * download fails or is not a usable list. Returns whether any list changed.
      */
     fun refresh(ctx: Context, names: Collection<String>): Boolean {
         var changed = false
@@ -254,19 +261,8 @@ object Blocklists {
             val f = file(ctx, name)
             if (f.exists() && System.currentTimeMillis() - f.lastModified() < MAX_AGE_MS) continue
             try {
-                if (name.startsWith(CUSTOM_PREFIX)) {
-                    val u = customLists(ctx).firstOrNull { it.name == name }?.url ?: continue
-                    if (download(ctx, name, u)) changed = true
-                    continue
-                }
-                f.parentFile?.mkdirs()
-                val tmp = File(f.path + ".part")
-                val c = URL(url(name)).openConnection() as HttpURLConnection
-                c.connectTimeout = 10_000
-                c.readTimeout = 30_000
-                c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
-                if (tmp.renameTo(f)) changed = true
+                val u = if (name.startsWith(CUSTOM_PREFIX)) customLists(ctx).firstOrNull { it.name == name }?.url ?: continue else url(name)
+                if (download(ctx, name, u)) changed = true
             } catch (e: Exception) {
                 Log.w("Shunt", "blocklist $name: ${e.message}")
             }
