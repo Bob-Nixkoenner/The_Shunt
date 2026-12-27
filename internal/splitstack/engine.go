@@ -291,6 +291,7 @@ type Engine struct {
 	domains         domainAddrs
 	filter          *blocklist.Filter // the one in force: baseFilter or the network's (applyNetwork)
 	baseFilter      *blocklist.Filter
+	listErrs        listErrors // lists of the config that could not be read
 	unfiltered      map[string]bool
 	// extFilter/extLevel: a filter kept up to date by the platform
 	// (SetFilter), used while the config names no blocklists itself.
@@ -456,10 +457,8 @@ func (e *Engine) setRules(c *config) error {
 	for k, v := range c.Apps {
 		apps[k] = v
 	}
-	filter, err := buildFilter(c.Blocklists, c.Allow, c.AllowLists)
-	if err != nil {
-		return err
-	}
+	var bad listErrors
+	filter := buildFilter(c.Blocklists, c.Allow, c.AllowLists, &bad)
 	// a network with its own lists gets its own filter; an empty one filters
 	// nothing there (not the platform's lists either, see blockedName)
 	nets := slices.Clone(c.Networks)
@@ -467,10 +466,7 @@ func (e *Engine) setRules(c *config) error {
 		if nets[i].Blocklists == nil {
 			continue
 		}
-		f, err := buildFilter(*nets[i].Blocklists, c.Allow, c.AllowLists)
-		if err != nil {
-			return err
-		}
+		f := buildFilter(*nets[i].Blocklists, c.Allow, c.AllowLists, &bad)
 		if f == nil {
 			f = blocklist.NewFilter(map[string][]*blocklist.List{filterLevel: nil}, nil)
 		}
@@ -484,8 +480,16 @@ func (e *Engine) setRules(c *config) error {
 	if err != nil {
 		return err
 	}
+	for _, b := range bad {
+		if b.Old {
+			e.logf("DNS filter: list %s cannot be read, its names from before stay in force: %s", b.Name, b.Error)
+		} else {
+			e.logf("DNS filter: list %s skipped: %s", b.Name, b.Error)
+		}
+	}
 	e.mu.Lock()
 	e.apps, e.baseFilter, e.unfiltered, e.rules, e.networks = apps, filter, unf, rules, nets
+	e.listErrs = bad
 	e.baseDef, e.baseDirect = c.Default, netip.MustParseAddr(c.DirectDNS)
 	e.autoDirect, e.blockDoH = c.autoDirect, c.BlockDoH
 	e.ownerDrop = c.OwnerUnknown == OwnerDrop
@@ -504,19 +508,45 @@ func (e *Engine) setRules(c *config) error {
 
 const filterLevel = "on"
 
+// listError is a list of the config that could not be read.
+type listError struct {
+	Name  string `json:"name"`
+	Error string `json:"error"`
+	Old   bool   `json:"old,omitempty"` // the names read before are still in force
+	path  string
+}
+
+type listErrors []listError
+
+// add notes a list once: networks often name the same lists as the config.
+func (es *listErrors) add(b blocklistConf, old bool, err error) {
+	if !slices.ContainsFunc(*es, func(x listError) bool { return x.path == b.Path }) {
+		*es = append(*es, listError{Name: b.Name, Error: err.Error(), Old: old, path: b.Path})
+	}
+}
+
 // buildFilter loads lists into one filter (nil without lists). allow and
 // allowLists are names that are never blocked.
-func buildFilter(bs []blocklistConf, allow []string, allowLists []blocklistConf) (*blocklist.Filter, error) {
+//
+// A list that cannot be read never fails the whole: without the VPN (or with
+// the old rules) the apps would be worse off than without one list. It keeps
+// the names read before, if there are any (loadList), else it is left out;
+// bad says which.
+func buildFilter(bs []blocklistConf, allow []string, allowLists []blocklistConf, bad *listErrors) *blocklist.Filter {
 	if len(bs) == 0 {
-		return nil, nil
+		return nil
 	}
-	var lists []*blocklist.List
-	for _, b := range bs {
-		l, err := loadList(b, false)
-		if err != nil {
-			return nil, err
+	load := func(cs []blocklistConf, allow bool) (ls []*blocklist.List) {
+		for _, b := range cs {
+			l, err := loadList(b, allow)
+			if err != nil {
+				bad.add(b, l != nil, err)
+			}
+			if l != nil {
+				ls = append(ls, l)
+			}
 		}
-		lists = append(lists, l)
+		return ls
 	}
 	var names []string
 	for _, a := range allow {
@@ -524,19 +554,8 @@ func buildFilter(bs []blocklistConf, allow []string, allowLists []blocklistConf)
 			names = append(names, n)
 		}
 	}
-	f := blocklist.NewFilter(map[string][]*blocklist.List{filterLevel: lists}, names)
-	var al []*blocklist.List
-	for _, b := range allowLists {
-		l, err := loadList(b, true)
-		if errors.Is(err, blocklist.ErrEmpty) || errors.Is(err, os.ErrNotExist) {
-			continue // an empty or missing allowlist allows nothing; it must not stop the filter
-		}
-		if err != nil {
-			return nil, err
-		}
-		al = append(al, l)
-	}
-	return f.WithAllowLists(al), nil
+	f := blocklist.NewFilter(map[string][]*blocklist.List{filterLevel: load(bs, false)}, names)
+	return f.WithAllowLists(load(allowLists, true))
 }
 
 // lists caches parsed blocklists by path: SetRules runs on every rule
@@ -552,32 +571,40 @@ type cachedList struct {
 	l    *blocklist.List
 }
 
+// loadList reads a list. With an error the list is the one read before from
+// this file (a broken download must not switch working protection off), nil
+// if there is none. An empty or missing allowlist is no error (nil, nil): it
+// allows nothing.
 func loadList(b blocklistConf, allow bool) (*blocklist.List, error) {
-	f, err := os.Open(b.Path)
-	if err != nil {
-		return nil, fmt.Errorf("blocklist %s: %w", b.Name, err)
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("blocklist %s: %w", b.Name, err)
+	key, parse := b.Path, blocklist.Parse
+	if allow {
+		key, parse = key+"\x00allow", blocklist.ParseAllow
 	}
 	lists.Lock()
 	defer lists.Unlock()
-	key := b.Path
-	if allow {
-		key += "\x00allow"
+	c, cached := lists.m[key]
+	l, st, err := func() (*blocklist.List, os.FileInfo, error) {
+		f, err := os.Open(b.Path)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil {
+			return nil, nil, err
+		}
+		if cached && c.mod.Equal(st.ModTime()) && c.size == st.Size() && c.l.Name == b.Name {
+			return c.l, st, nil
+		}
+		l, err := parse(b.Name, f)
+		return l, st, err
+	}()
+	if allow && (errors.Is(err, blocklist.ErrEmpty) || errors.Is(err, os.ErrNotExist)) {
+		delete(lists.m, key)
+		return nil, nil
 	}
-	if c, ok := lists.m[key]; ok && c.mod.Equal(st.ModTime()) && c.size == st.Size() && c.l.Name == b.Name {
-		return c.l, nil
-	}
-	parse := blocklist.Parse
-	if allow {
-		parse = blocklist.ParseAllow
-	}
-	l, err := parse(b.Name, f)
 	if err != nil {
-		return nil, fmt.Errorf("blocklist %s: %w", b.Name, err)
+		return c.l, err
 	}
 	if lists.m == nil {
 		lists.m = map[string]cachedList{}
@@ -879,6 +906,8 @@ type status struct {
 	Override override.Status          `json:"override"`
 	Network  string                   `json:"network"` // matching profile, "" = none
 	Default  string                   `json:"default"` // default route now (with the profile)
+	// FilterErrors: DNS filter lists that could not be read (skipped, or "old").
+	FilterErrors []listError `json:"filter_errors,omitempty"`
 }
 
 // History returns the traffic and DNS-block history for a range ("1h", "24h",
@@ -897,7 +926,7 @@ func (e *Engine) Status() string {
 	}
 	sort.Slice(st.Tunnels, func(i, j int) bool { return st.Tunnels[i].Name < st.Tunnels[j].Name }) // map order: cards would jump
 	e.mu.RLock()
-	st.Network, st.Default = e.netName, e.def
+	st.Network, st.Default, st.FilterErrors = e.netName, e.def, e.listErrs
 	for i := len(e.recent) - 1; i >= 0; i-- {
 		st.DNSRecent = append(st.DNSRecent, e.recent[i])
 	}

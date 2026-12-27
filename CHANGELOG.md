@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Android/Windows: a crash on a network change.** Switching between Wi-Fi and mobile data while an on-demand tunnel woke up or went to sleep could end the core ("concurrent map iteration and map write"), and with it the VPN.
+- **DNS filter (Android): one broken list no longer stops the VPN.** A list file without usable entries (an error page, a cut download) or an unreadable one made the start fail; the app then closed its VPN and, without Android's "Block connections without VPN", everything went out directly. Now such a list is skipped with a line in the log and named in the status (`filter_errors`); the other lists apply. If a list breaks while the VPN runs, the names read before stay in force, and the rest of the change (app rules, routes) is no longer refused.
 
 ## v0.8.1-rc2
 
