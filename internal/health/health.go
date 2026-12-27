@@ -31,14 +31,23 @@ const (
 	NoHandshake = "nohandshake"
 )
 
+// HandshakeFresh: WireGuard makes a new handshake every 2 minutes while it is
+// used; one younger than this is in force.
+const HandshakeFresh = 3 * time.Minute
+
 const (
-	staleAfter    = 3 * time.Minute // handshake older than this while sending
+	staleAfter    = HandshakeFresh // handshake older than this while sending
 	downAfter     = 5 * time.Minute
 	failsForStale = 2 // probes in a row
 	failsForDown  = 4
 	reconnectGap  = time.Minute // at most one reconnect per gap
 	// a fresh tunnel needs a moment for its first handshake
 	handshakeGrace = 30 * time.Second
+	// silentAfter: trying this long without a packet back, while the network
+	// works, is worth the hint that the network may block WireGuard
+	silentAfter = time.Minute
+	// networkFor: how long a sign that the network works counts
+	networkFor = 2 * time.Minute
 )
 
 // Report is what UIs show.
@@ -47,6 +56,10 @@ type Report struct {
 	LatencyMs    int64   `json:"latency_ms,omitempty"` // smoothed probe round trip
 	Loss         float64 `json:"loss"`                 // share of failed probes (last 20)
 	HandshakeAge int64   `json:"handshake_age"`        // seconds, -1 = never
+	// MaybeBlocked: the tunnel keeps trying and hears nothing while the
+	// network itself works: it may block WireGuard or UDP (or the server is
+	// off; from here both look the same).
+	MaybeBlocked bool `json:"maybe_blocked,omitempty"`
 }
 
 // Monitor follows one tunnel. Safe for concurrent use.
@@ -62,6 +75,7 @@ type Monitor struct {
 	fails     int           // probes failed in a row
 	results   []bool        // last probe results, true = ok
 	lastRecon time.Time
+	netOK     time.Time // last sign that the network works without the tunnel
 }
 
 // Observe feeds the tunnel's counters (from wg / IpcGet).
@@ -130,6 +144,37 @@ func (m *Monitor) state(now time.Time) string {
 	return OK
 }
 
+// silent: no handshake is in force and what we send stays unanswered.
+func (m *Monitor) silent(now time.Time) bool {
+	if !m.observed || m.tx == 0 || now.Sub(m.txAt) >= networkFor {
+		return false // not trying: nothing to conclude
+	}
+	if !m.handshake.IsZero() && now.Sub(m.handshake) <= staleAfter {
+		return false
+	}
+	return now.Sub(m.rxAt) > silentAfter // rxAt starts at the first Observe
+}
+
+// Silent reports whether the tunnel (WireGuard) has been trying for a while
+// without any answer. The caller then looks whether the network works at all
+// (NetworkWorks).
+func (m *Monitor) Silent(now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.silent(now)
+}
+
+// NetworkWorks notes whether something outside the tunnel answered just now.
+func (m *Monitor) NetworkWorks(ok bool, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ok {
+		m.netOK = now
+	} else {
+		m.netOK = time.Time{}
+	}
+}
+
 // Report returns the current judgement.
 func (m *Monitor) Report(now time.Time) Report {
 	m.mu.Lock()
@@ -141,6 +186,7 @@ func (m *Monitor) Report(now time.Time) Report {
 	if !m.handshake.IsZero() {
 		r.HandshakeAge = int64(now.Sub(m.handshake).Seconds())
 	}
+	r.MaybeBlocked = !m.netOK.IsZero() && now.Sub(m.netOK) < networkFor && m.silent(now)
 	if n := len(m.results); n > 0 {
 		bad := 0
 		for _, ok := range m.results {

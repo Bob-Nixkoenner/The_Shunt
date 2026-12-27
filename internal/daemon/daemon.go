@@ -2207,6 +2207,9 @@ func (d *Daemon) statusAll() api.Status {
 			ts.Up, ts.Driver = true, t.DriverName()
 			ts.Peers, _ = t.Status()
 			ts.Health = d.healthReport(n)
+			if ts.Health != nil && ts.Health.MaybeBlocked {
+				notes = append(notes, api.WireGuardBlocked(n))
+			}
 			if tor, ok := t.(tunnel.TorStatus); ok {
 				b := tor.Bootstrap()
 				ts.Bootstrap = &b

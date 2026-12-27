@@ -224,6 +224,9 @@ func (s *Server) statusAll() (api.Status, error) {
 			if t.Handshake > 0 {
 				ts.Peers[0].LastHandshake = time.Unix(t.Handshake, 0)
 			}
+			if h.MaybeBlocked {
+				st.Notices = append(st.Notices, api.WireGuardBlocked(t.Name))
+			}
 		}
 		st.Tunnels = append(st.Tunnels, ts)
 		st.Routes = append(st.Routes, "tunnel:"+t.Name)
@@ -233,6 +236,15 @@ func (s *Server) statusAll() (api.Status, error) {
 		st.Rules = append(st.Rules, app+" -> "+route)
 	}
 	sort.Strings(st.Rules)
+	if len(st.Notices) > 0 {
+		// the clients read Warnings only without Notices: one list for both
+		all := make([]check.Finding, 0, len(st.Warnings)+len(st.Notices))
+		for _, w := range st.Warnings {
+			all = append(all, check.Raw(w))
+		}
+		st.Notices = append(all, st.Notices...)
+		st.Warnings = check.Texts(st.Notices)
+	}
 	return st, nil
 }
 
