@@ -313,6 +313,7 @@ func (e *Engine) SetNetworkMAC(link, ssid, mac string) string {
 				(f.viaLink != "" && link != oldLink)
 		})
 	}
+	e.kickRetry() // the first network after an offline start comes without NetworkChanged; the DNS server may be new too
 	e.logf("network %s %q: profile %q, %d connection(s) cut", link, ssid, name, n)
 	return name
 }

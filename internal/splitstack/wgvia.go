@@ -1,6 +1,7 @@
 package splitstack
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/netip"
@@ -129,7 +130,7 @@ func (b *tunnelBind) Send(bufs [][]byte, ep conn.Endpoint) error {
 
 // newWGVia starts WireGuard tunnel t inside its carrier t.Via (a WireGuard
 // tunnel that is up; carriers start first and never sleep, see onDemandEligible).
-func (e *Engine) newWGVia(t tunnelConf, mtu int) (*wgTunnel, error) {
+func (e *Engine) newWGVia(ctx context.Context, t tunnelConf, mtu int) (*wgTunnel, error) {
 	outer := e.tunnel(t.Via)
 	if outer == nil || outer.isOVPN() || outer.tsType || outer.torType {
 		return nil, errors.New("via: " + t.Via + " is not a WireGuard tunnel here")
@@ -147,7 +148,7 @@ func (e *Engine) newWGVia(t tunnelConf, mtu int) (*wgTunnel, error) {
 			}
 		}
 	}
-	wt, err := newWGTunnel(t.Name, t.Conf, e.resolver(), b, nil, mtu-wgViaOverhead)
+	wt, err := newWGTunnel(ctx, t.Name, t.Conf, e.resolver(), b, nil, mtu-wgViaOverhead)
 	if wt != nil {
 		wt.viaName = t.Via
 	}

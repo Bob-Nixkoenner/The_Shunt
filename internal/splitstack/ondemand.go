@@ -1,6 +1,7 @@
 package splitstack
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -28,6 +29,21 @@ func (e *Engine) setTunnel(name string, t *wgTunnel) {
 	e.tunMu.Lock()
 	e.tunnels[name] = t
 	e.tunMu.Unlock()
+}
+
+// swapTunnel puts t into the slot of old. false: the engine has stopped or
+// the slot holds another tunnel by now; t is closed then.
+func (e *Engine) swapTunnel(old, t *wgTunnel) bool {
+	e.tunMu.Lock()
+	ok := !e.closed && e.tunnels[old.name] == old
+	if ok {
+		e.tunnels[old.name] = t
+	}
+	e.tunMu.Unlock()
+	if !ok {
+		t.close()
+	}
+	return ok
 }
 
 // allTunnels is a snapshot of the tunnel map (slots may be swapped meanwhile).
@@ -72,14 +88,16 @@ func (e *Engine) wake(name string) *wgTunnel {
 	if t == nil || !t.dormant {
 		return t
 	}
-	wt, err := newWGTunnel(name, t.lazyConf, e.resolver(), e.o.NewBind(), e.o.BindUp, e.mtu)
+	wt, err := newWGTunnel(context.Background(), name, t.lazyConf, e.resolver(), e.o.NewBind(), e.o.BindUp, e.mtu)
 	if err != nil {
 		e.logf("tunnel %s: waking up failed: %v", name, err)
 		return nil
 	}
 	wt.lazy, wt.lazyConf = true, t.lazyConf
 	wt.use()
-	e.setTunnel(name, wt)
+	if !e.swapTunnel(t, wt) {
+		return nil // stopped meanwhile
+	}
 	// a new userspace tunnel starts at zero: count from the first byte
 	e.book.Observe(name, 0, 0, time.Now())
 	e.logf("tunnel %s: awake (on demand)", name)

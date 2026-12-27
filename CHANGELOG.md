@@ -4,6 +4,7 @@
 
 - **Android/Windows: a crash on a network change.** Switching between Wi-Fi and mobile data while an on-demand tunnel woke up or went to sleep could end the core ("concurrent map iteration and map write"), and with it the VPN.
 - **DNS filter (Android): one broken list no longer stops the VPN.** A list file without usable entries (an error page, a cut download) or an unreadable one made the start fail; the app then closed its VPN and, without Android's "Block connections without VPN", everything went out directly. Now such a list is skipped with a line in the log and named in the status (`filter_errors`); the other lists apply. If a list breaks while the VPN runs, the names read before stay in force, and the rest of the change (app rules, routes) is no longer refused.
+- **Android/Windows: a tunnel that failed at the start comes up by itself.** With the device offline when the VPN started, the name of a WireGuard server did not resolve and the tunnel stayed dead until the VPN was restarted (tunnels with inbound ports, tunnels that carry others and the ones inside them, and all tunnels with on demand off). It is now tried again at once when the network changes and otherwise after 5 seconds, growing to once a minute. Its apps stay blocked until it is up.
 
 ## v0.8.1-rc2
 

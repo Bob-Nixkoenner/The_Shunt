@@ -261,6 +261,7 @@ type Engine struct {
 	tunMu    sync.RWMutex // guards the tunnel map (slots are swapped, see ondemand.go)
 	wakeMu   sync.Mutex   // one wake-up at a time
 	tunnels  map[string]*wgTunnel
+	closed   bool // tunMu: closeTunnels ran, no new tunnel may take a slot
 	mtu      int
 	dns      netip.Addr
 	onDemand atomic.Bool
@@ -310,6 +311,8 @@ type Engine struct {
 	passTimer         *time.Timer
 	stopHealth        context.CancelFunc
 	healthDone        chan struct{}
+	retryKick         chan struct{} // retry.go: try the failed tunnels now
+	retryDone         chan struct{}
 	book              *stats.Book
 
 	// observer queue (observe.go)
@@ -322,8 +325,8 @@ type Engine struct {
 
 // New starts the tunnels and takes over the TUN (o.Link; the platform
 // closes the device itself after Stop). Tunnels that fail to come up are
-// reported in Status; apps routed to them are blocked (fail closed), never
-// sent direct.
+// reported in Status and tried again (retry.go); apps routed to them are
+// blocked meanwhile (fail closed), never sent direct.
 func New(o Options, configJSON string) (*Engine, error) {
 	c, err := parseConfig(configJSON)
 	if err != nil {
@@ -336,7 +339,7 @@ func New(o Options, configJSON string) (*Engine, error) {
 	if o.NewBind == nil {
 		o.NewBind = conn.NewDefaultBind
 	}
-	e := &Engine{o: o, tunnels: map[string]*wgTunnel{}, mtu: c.MTU, dns: netip.MustParseAddr(DNSAddr), ovpnExe: c.OpenVPN, workDir: c.WorkDir, torExe: c.TorExe, ptExe: c.PTExe}
+	e := &Engine{o: o, tunnels: map[string]*wgTunnel{}, retryKick: make(chan struct{}, 1), mtu: c.MTU, dns: netip.MustParseAddr(DNSAddr), ovpnExe: c.OpenVPN, workDir: c.WorkDir, torExe: c.TorExe, ptExe: c.PTExe}
 	book, err := stats.Open(c.StatsPath)
 	if err != nil {
 		e.logf("traffic statistics in memory only: %v", err)
@@ -358,43 +361,23 @@ func New(o Options, configJSON string) (*Engine, error) {
 			ordered = append(ordered, t)
 		}
 	}
+	var failed []failedTunnel
 	for _, t := range ordered {
-		var wt *wgTunnel
-		if c.OnDemand && len(t.Inbound) == 0 && onDemandEligible(t, c.Tunnels) {
+		maySleep := len(t.Inbound) == 0 && onDemandEligible(t, c.Tunnels)
+		if c.OnDemand && maySleep {
 			if _, err := parseWG(t.Conf); err == nil { // a broken file is shown as an error now, not at the first use
 				e.setTunnel(t.Name, dormantTunnel(t.Name, t.Conf))
 				continue
 			}
 		}
-		if t.Type == typeOpenVPN {
-			wt, err = e.newOVPNTunnel(t, c.MTU)
-		} else if t.Type == typeTailscale {
-			wt, err = e.newTSTunnel(t)
-		} else if t.Type == typeTor {
-			wt, err = e.newTorWT(t)
-		} else if t.Via != "" {
-			wt, err = e.newWGVia(t, c.MTU)
-		} else {
-			wt, err = newWGTunnel(t.Name, t.Conf, e.resolver(), o.NewBind(), o.BindUp, c.MTU)
-			if wt != nil && len(t.Inbound) == 0 && onDemandEligible(t, c.Tunnels) {
-				wt.lazy, wt.lazyConf = true, t.Conf
-				wt.use()
-			}
-		}
+		wt, err := e.startTunnel(context.Background(), t, maySleep)
 		if err != nil {
 			e.logf("tunnel %s: %v", t.Name, err)
-			if wt == nil {
-				wt = &wgTunnel{name: t.Name}
+			if e.retryable(t, c.Tunnels) {
+				failed = append(failed, failedTunnel{t, maySleep})
 			}
-			wt.ovpnConf.Type = t.Type
-			wt.tsType = t.Type == typeTailscale
-			wt.torType = t.Type == typeTor
-			wt.err = err.Error()
 		}
 		e.setTunnel(t.Name, wt)
-		if err == nil && wt != nil && !wt.dormant {
-			wt.stopInbound = e.startInbound(wt, t)
-		}
 		// a new userspace tunnel starts at zero: count from the first byte
 		e.book.Observe(t.Name, 0, 0, time.Now())
 	}
@@ -410,8 +393,9 @@ func New(o Options, configJSON string) (*Engine, error) {
 		o.HealthEvery = 30 * time.Second
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e.stopHealth, e.healthDone = cancel, make(chan struct{})
+	e.stopHealth, e.healthDone, e.retryDone = cancel, make(chan struct{}), make(chan struct{})
 	go e.healthLoop(ctx, o.HealthEvery)
+	go e.retryLoop(ctx, failed)
 	e.logf("started: %d tunnel(s), default %s", len(c.Tunnels), c.Default)
 	return e, nil
 }
@@ -726,8 +710,10 @@ func (e *Engine) SetSystemDNS(a netip.Addr) {
 
 // NetworkChanged re-opens the WireGuard sockets after the physical network
 // changed (Wi-Fi <-> mobile data): sockets of the old network do not move
-// along, so tunnels would stall until the next restart.
+// along, so tunnels would stall until the next restart. Tunnels that failed
+// to start are tried again (retry.go).
 func (e *Engine) NetworkChanged() {
+	defer e.kickRetry()
 	// the snapshot: slots are swapped meanwhile (on demand). A tunnel closed
 	// under our hands is fine, its device ignores the rebind.
 	for _, t := range e.allTunnels() {
@@ -773,6 +759,7 @@ func (e *Engine) Resumed() {
 		}
 		n++
 	}
+	e.kickRetry()
 	e.logf("resumed from sleep: %d tunnel(s) start new sessions", n)
 }
 
@@ -827,6 +814,7 @@ func (e *Engine) Stop() {
 		if e.stopHealth != nil {
 			e.stopHealth()
 			<-e.healthDone
+			<-e.retryDone
 		}
 		e.actMu.Lock()
 		if e.passTimer != nil {
@@ -874,6 +862,9 @@ func (e *Engine) TorStart(name string) string {
 }
 
 func (e *Engine) closeTunnels() {
+	e.tunMu.Lock()
+	e.closed = true
+	e.tunMu.Unlock()
 	for _, t := range e.allTunnels() {
 		t.close()
 	}
