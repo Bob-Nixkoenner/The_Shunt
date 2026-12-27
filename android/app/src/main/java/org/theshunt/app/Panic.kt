@@ -137,7 +137,8 @@ object Panic {
         }
         start(ctx)
         VpnState.refreshNotification()
-        return refresh()
+        // not when nothing blocks: the user must see that, and allow the VPN
+        return refresh().also { if (it != PanicLogic.State.NOT_BLOCKING) LockScreen.lock(ctx) }
     }
 
     /** Starts the VPN (in panic) when none is up or when one is just being switched off. */
@@ -264,6 +265,7 @@ fun PanicSection() {
             Hint("The PANIC widget: press and hold the home screen, choose “Widgets” and drag The Shunt's one out.")
         }
         SwitchRow("Widget: tap twice", twice, { twice = it; Panic.setWidgetTwice(ctx, it) }, desc = "Against taps by accident: the second tap must follow within 3 seconds.")
+        LockScreenRow()
         Hint(PANIC_LIMITS)
     }
 }

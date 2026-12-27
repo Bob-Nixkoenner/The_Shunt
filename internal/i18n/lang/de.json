@@ -1,6 +1,11 @@
 {
  "name": "Deutsch",
  "strings": {
+  "PANIC then also locks the screen. The Shunt gets this one right only: it cannot erase the phone or change its PIN.": "PANIK sperrt dann auch den Bildschirm. The Shunt bekommt nur dieses eine Recht: Die App kann das Handy nicht löschen und die PIN nicht ändern.",
+  "Also lock the screen": "Auch den Bildschirm sperren",
+  "On PANIC the screen locks, and Android then asks for the PIN, pattern or password instead of the fingerprint.": "Bei PANIK sperrt sich der Bildschirm, und Android fragt danach nach PIN, Muster oder Passwort statt nach dem Fingerabdruck.",
+  "For this The Shunt becomes a “device admin app” in Android, with the one right to lock the screen. Android uninstalls such an app only after that is switched off: here, or in Android's settings under Security → Device admin apps.": "Dafür wird The Shunt in Android zur „App zur Geräteverwaltung“, mit dem einen Recht, den Bildschirm zu sperren. Eine solche App lässt sich erst deinstallieren, wenn das wieder ausgeschaltet ist: hier oder in den Einstellungen von Android unter Sicherheit → Apps zur Geräteverwaltung.",
+  "Not switched on: you declined, or this phone's administration (work phone) does not allow it.": "Nicht eingeschaltet: Du hast abgelehnt, oder die Verwaltung dieses Handys (Diensthandy) erlaubt es nicht.",
   "NOT blocked": "NICHT gesperrt",
   "Android's own block is off.": "Die Sperre von Android ist aus.",
   "Everything is blocked, running connections were cut. Only the phone's PIN, pattern or password lifts it.": "Alles ist gesperrt, laufende Verbindungen wurden getrennt. Nur PIN, Muster oder Passwort des Handys hebt das auf.",
