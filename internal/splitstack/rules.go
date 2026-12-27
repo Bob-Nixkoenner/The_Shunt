@@ -244,19 +244,20 @@ func (d *domainAddrs) has(ruleName string, a netip.Addr, now time.Time) bool {
 	return ok && exp.After(now)
 }
 
-// ruleRoute returns the route of the first destination rule matching, or "".
-func (e *Engine) ruleRoute(app string, proto int, dst netip.AddrPort) (string, string) {
+// ruleFor returns the first destination rule matching a flow, or nil. A
+// domain rule that routed the flow before still counts as matching.
+func (e *Engine) ruleFor(f *flow) *rule {
 	now := time.Now()
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	for i := range e.rules {
 		r := &e.rules[i]
-		byDomain := len(r.domains) > 0 && e.domains.has(r.key, dst.Addr(), now)
-		if r.matches(app, proto, dst, byDomain) {
-			return r.route, r.name
+		byDomain := len(r.domains) > 0 && (slices.Equal(r.domains, f.domains) || e.domains.has(r.key, f.dst.Addr(), now))
+		if r.matches(f.app, f.proto, f.dst, byDomain) {
+			return r
 		}
 	}
-	return "", ""
+	return nil
 }
 
 // matchNetwork returns the first profile for link/ssid, or nil.

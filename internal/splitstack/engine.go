@@ -411,8 +411,8 @@ func New(o Options, configJSON string) (*Engine, error) {
 }
 
 // SetRules swaps default route and app rules without restarting (same JSON
-// format; tunnels in it are ignored, new connections only; DNS connections of
-// apps whose DNS mode changed are cut).
+// format; tunnels in it are ignored). Running connections whose route or DNS
+// mode changed are cut, all others stay.
 func (e *Engine) SetRules(configJSON string) error {
 	c, err := parseConfig(configJSON)
 	if err != nil {
@@ -499,8 +499,8 @@ func (e *Engine) setRules(c *config) error {
 	e.onDemand.Store(c.OnDemand)
 	e.applyNetwork()
 	e.mu.Unlock()
-	if n := e.cut(e.dnsStale); n > 0 {
-		e.logf("DNS mode changed: %d connection(s) cut", n)
+	if n := e.cut(e.stale); n > 0 {
+		e.logf("rules changed: %d connection(s) cut", n)
 	}
 	return nil
 }
@@ -665,18 +665,19 @@ func (e *Engine) noteBlocked(app, name, level, list string) {
 // routeFor picks the route of a connection: destination rules, then the
 // app's rule, then the default (of the network profile).
 // byDefault: the route is the default, so it changes with the network.
-func (e *Engine) routeFor(app, pinned string, proto int, dst netip.AddrPort, isDNS bool) (route string, byDefault bool) {
+func (e *Engine) routeFor(f *flow, isDNS bool) (route string, byDefault bool) {
 	if !isDNS {
-		if r, _ := e.ruleRoute(app, proto, dst); r != "" {
-			return r, false
+		if r := e.ruleFor(f); r != nil {
+			f.domains = r.domains
+			return r.route, false
 		}
 	}
-	if pinned != "" {
-		return e.pinnedRoute(pinned), false
+	if f.pinned != "" {
+		return e.pinnedRoute(f.pinned), false
 	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	if r, ok := appRoute(e.apps, app); ok && app != "" {
+	if r, ok := appRoute(e.apps, f.app); ok && f.app != "" {
 		return r, false
 	}
 	return e.def, true

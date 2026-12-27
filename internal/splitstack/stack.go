@@ -80,13 +80,19 @@ type flow struct {
 	app      string // owner, "" = unknown
 	pinned   string // route the owner was started in ("" = none, see Pinned)
 	route    string
-	pass     bool // direct only because of a pass (override): cut when it ends
+	// want is the route by the rules alone, before panic and pass. When the
+	// rules of now say something else the flow is cut (stale).
+	want string
+	pass bool // direct only because of a pass (override): cut when it ends
 	// byDefault: on the default route (no app or destination rule); cut
 	// when a network profile changes that route
 	byDefault bool
 	// viaLink: the route was link:<kind> (resolved to direct or block when
 	// the flow started); cut when the kind of network changes
 	viaLink string
+	// domains: the names of the domain rule that routed the flow. The rule
+	// keeps applying to it when DNS has forgotten the address meanwhile.
+	domains []string
 	// dnsTried: the DNS server a query to the VPN's DNS address was sent to
 	dnsTried netip.Addr
 	// dnsMode: the app's DNS mode when the flow started, "" = the
@@ -101,21 +107,38 @@ func (e *Engine) newFlow(proto int, id stack.TransportEndpointID) *flow {
 	}
 	now := time.Now()
 	e.setDNSMode(f, now) // before the route: it decides what is a DNS query
-	normal, byDefault := e.routeFor(f.app, f.pinned, proto, f.dst, f.isDNS(e))
-	if byDefault && f.app == "" && f.pinned == "" && e.o.Owner != nil && e.dropUnknown() {
-		// owner unknown (lookup failed): the default could be the wrong
-		// route for this app, e.g. direct for an app with a tunnel rule
-		normal, byDefault = RouteBlock, false
-	}
-	f.byDefault = byDefault
-	normal, f.viaLink = e.resolveLink(normal)
-	f.route = e.ov.Route(normal, now)
-	f.pass = f.pass || (f.route == RouteDirect && normal != RouteDirect)
+	e.decide(f)
+	f.route = e.ov.Route(f.want, now)
+	f.pass = f.pass || (f.route == RouteDirect && f.want != RouteDirect)
 	if f.dnsRefused() {
 		f.route = RouteBlock
 	}
 	e.flows.Add(1)
 	return f
+}
+
+// decide sets the flow's route by the rules of now (want and what goes with it).
+func (e *Engine) decide(f *flow) {
+	route, byDefault := e.routeFor(f, f.isDNS(e))
+	if byDefault && f.app == "" && f.pinned == "" && e.o.Owner != nil && e.dropUnknown() {
+		// owner unknown (lookup failed): the default could be the wrong
+		// route for this app, e.g. direct for an app with a tunnel rule
+		route, byDefault = RouteBlock, false
+	}
+	f.byDefault = byDefault
+	f.want, f.viaLink = e.resolveLink(route)
+}
+
+// stale: the rules changed since the flow started, it would go another way
+// now. Checked for running flows on every change (cut), and once more after
+// track: a change while the flow was being dialled did not see it yet.
+func (e *Engine) stale(f *flow) bool {
+	if e.dnsStale(f) {
+		return true
+	}
+	now := *f
+	e.decide(&now)
+	return now.want != f.want
 }
 
 // track registers a running flow so panic (and the end of a pass) can cut
@@ -262,7 +285,7 @@ func (e *Engine) handleTCP(r *tcp.ForwarderRequest) {
 		ctx, cancel := context.WithCancel(context.Background())
 		st := &dnsStream{Conn: in, cancel: cancel}
 		defer e.track(f, st)()
-		if e.dnsStale(f) { // changed before cut could see the flow
+		if e.stale(f) { // changed before cut could see the flow
 			st.Close()
 			return
 		}
@@ -270,7 +293,7 @@ func (e *Engine) handleTCP(r *tcp.ForwarderRequest) {
 		return
 	}
 	defer e.track(f, in, out)()
-	if e.dnsStale(f) {
+	if e.stale(f) {
 		in.Close()
 		out.Close()
 		return
@@ -323,7 +346,7 @@ func (e *Engine) handleUDP(r *udp.ForwarderRequest) {
 			}
 			if f.isDNS(e) {
 				defer e.track(f, in)()
-				if !e.dnsStale(f) {
+				if !e.stale(f) {
 					refuseDNS(in) // answer at once instead of letting the app time out
 				}
 			}
@@ -331,7 +354,7 @@ func (e *Engine) handleUDP(r *udp.ForwarderRequest) {
 			return
 		}
 		defer e.track(f, in, out)()
-		if e.dnsStale(f) { // changed before cut could see the flow
+		if e.stale(f) { // changed before cut could see the flow
 			in.Close()
 			out.Close()
 			return
@@ -504,7 +527,7 @@ func (e *Engine) askedRoute(f *flow, name string, arrived time.Time) (route stri
 		if dr != nil {
 			rt = dr.route
 		} else {
-			rt, _ = e.routeFor(app, pinned, 17, f.dst, true)
+			rt, _ = e.routeFor(&flow{app: app, pinned: pinned, proto: 17, dst: f.dst}, true)
 		}
 		rt, _ = e.resolveLink(rt)
 		rt = e.ov.Route(rt, time.Now())

@@ -96,7 +96,8 @@ func Start(tunFD int, configJSON string, p Platform) (*Engine, error) {
 }
 
 // SetRules swaps default route, app rules and DNS filter without restarting
-// (same JSON format; tunnels in it are ignored, new connections only).
+// (same JSON format; tunnels in it are ignored). Running connections whose
+// route changed are cut.
 func (e *Engine) SetRules(configJSON string) error { return e.e.SetRules(configJSON) }
 
 // Status returns the state as JSON.
