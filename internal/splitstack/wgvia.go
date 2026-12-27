@@ -152,7 +152,7 @@ func (e *Engine) newWGVia(ctx context.Context, t tunnelConf, mtu int) (*wgTunnel
 			}
 		}
 	}
-	wt, err := newWGTunnel(ctx, t.Name, t.Conf, e.resolver(), b, nil, mtu-wgViaOverhead)
+	wt, err := newWGTunnel(ctx, t.Name, t.Conf, e.resolver(), b, nil, mtu-wgViaOverhead, e.disguise(t.Name, t.Disguise))
 	if wt != nil {
 		wt.viaName = t.Via
 	}

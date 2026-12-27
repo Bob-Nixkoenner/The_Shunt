@@ -351,6 +351,10 @@ type DNS struct {
 	// Disabled turns DNS routing off (not recommended: DNS then leaks
 	// through whatever resolver the system uses).
 	Disabled bool `toml:"disabled,omitempty" json:"disabled,omitempty"`
+	// Disguise (WireGuard, experimental): filler packets before each
+	// handshake (internal/disguise). On Linux the tunnel then runs in
+	// wireguard-go instead of the kernel.
+	Disguise bool `toml:"disguise,omitempty" json:"disguise,omitempty"`
 	// Direct names the upstream for the direct route. Empty means the
 	// system's resolvers (from systemd-resolved or /etc/resolv.conf).
 	Direct string `toml:"direct,omitempty" json:"direct,omitempty"`
@@ -398,6 +402,10 @@ type Tunnel struct {
 	// Disabled keeps the tunnel (files, rules) but does not start it: its
 	// route blocks, like a tunnel that is down.
 	Disabled bool `toml:"disabled,omitempty" json:"disabled,omitempty"`
+	// Disguise (WireGuard, experimental): filler packets before each
+	// handshake (internal/disguise). On Linux the tunnel then runs in
+	// wireguard-go instead of the kernel.
+	Disguise bool `toml:"disguise,omitempty" json:"disguise,omitempty"`
 	// DNSFilter: filter level for this tunnel's route ("" = dns_filter.default).
 	DNSFilter string `toml:"dns_filter,omitempty" json:"dns_filter,omitempty"`
 	// Socks: a SOCKS5 proxy on this loopback address ("127.0.0.1:1080")
@@ -588,6 +596,12 @@ func (c *Config) Validate() error {
 			}
 		} else if len(t.Bridges) > 0 || t.Isolate != "" {
 			return fmt.Errorf("tunnel %q: bridges and isolate are only for driver = \"tor\"", n)
+		}
+		if t.Disguise && t.Driver != "auto" && t.Driver != "userspace" {
+			if t.Driver == "kernel" {
+				return fmt.Errorf("tunnel %q: disguise does not work with driver = \"kernel\" (leave the driver out or use \"userspace\")", n)
+			}
+			return fmt.Errorf("tunnel %q: disguise is only for WireGuard tunnels", n)
 		}
 		if t.Auth != "" && !t.IsOpenVPN() {
 			return fmt.Errorf("tunnel %q: auth is only for driver = \"openvpn\"", n)

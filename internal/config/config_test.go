@@ -41,34 +41,47 @@ func TestParseValid(t *testing.T) {
 
 func TestParseInvalid(t *testing.T) {
 	for name, in := range map[string]string{
-		"unknown key":    "[daemon]\nfoo = 1\n",
-		"unknown tunnel": "[[rule]]\nport=[\"tcp/1\"]\nroute=\"tunnel:nope\"\n",
-		"unknown group":  "[[rule]]\ngroup=[\"nope\"]\nroute=\"direct\"\n",
-		"no selector":    "[[rule]]\nroute=\"direct\"\n",
-		"bad port":       "[[rule]]\nport=[\"tcp/0\"]\nroute=\"direct\"\n",
-		"bad range":      "[[rule]]\nport=[\"udp/9-1\"]\nroute=\"direct\"\n",
-		"bad cidr":       "[[rule]]\ncidr=[\"300.1.1.1\"]\nroute=\"direct\"\n",
-		"bad name":       "[tunnel.\"Bad_Name\"]\nconfig=\"x\"\n",
-		"long name":      "[tunnel.abcdefghijk]\nconfig=\"x\"\n",
-		"bad driver":     "[tunnel.a]\nconfig=\"x\"\ndriver=\"tap\"\n",
-		"bad default":    "[daemon]\ndefault_route=\"somewhere\"\n",
-		"bad lockdown":   "[daemon]\nboot_lockdown=\"yes\"\n",
-		"bad timestamps": "[daemon]\ntcp_timestamps=\"no\"\n",
-		"bad check mode": "[daemon]\nconfig_check=\"paranoid\"\n",
-		"auth on wg":     "[tunnel.a]\nconfig=\"x\"\nauth=\"p\"\n",
-		"via direct":     "[tunnel.a]\nconfig=\"x\"\nvia=\"direct\"\n",
-		"via self":       "[tunnel.a]\nconfig=\"x\"\nvia=\"tunnel:a\"\n",
-		"net no crit":    "[[network]]\nname=\"x\"\ndefault_route=\"direct\"\n",
-		"net bad mac":    "[[network]]\nname=\"x\"\ngateway_mac=[\"zz\"]\ndefault_route=\"direct\"\n",
-		"net bad route":  "[[network]]\nname=\"x\"\nssid=[\"a\"]\ndefault_route=\"tunnel:nope\"\n",
-		"net dup":        "[[network]]\nname=\"x\"\nssid=[\"a\"]\ndefault_route=\"direct\"\n[[network]]\nname=\"x\"\nssid=[\"b\"]\ndefault_route=\"direct\"\n",
-		"bad fw mode":    "[firewall]\nmode=\"maybe\"\n",
-		"bad net fw":     "[[network]]\nname=\"x\"\nssid=[\"a\"]\ndefault_route=\"direct\"\nfirewall=\"x\"\n",
-		"via loop":       "[tunnel.a]\nconfig=\"x\"\nvia=\"tunnel:b\"\n[tunnel.b]\nconfig=\"y\"\nvia=\"tunnel:a\"\n",
+		"unknown key":     "[daemon]\nfoo = 1\n",
+		"unknown tunnel":  "[[rule]]\nport=[\"tcp/1\"]\nroute=\"tunnel:nope\"\n",
+		"unknown group":   "[[rule]]\ngroup=[\"nope\"]\nroute=\"direct\"\n",
+		"no selector":     "[[rule]]\nroute=\"direct\"\n",
+		"bad port":        "[[rule]]\nport=[\"tcp/0\"]\nroute=\"direct\"\n",
+		"bad range":       "[[rule]]\nport=[\"udp/9-1\"]\nroute=\"direct\"\n",
+		"bad cidr":        "[[rule]]\ncidr=[\"300.1.1.1\"]\nroute=\"direct\"\n",
+		"bad name":        "[tunnel.\"Bad_Name\"]\nconfig=\"x\"\n",
+		"long name":       "[tunnel.abcdefghijk]\nconfig=\"x\"\n",
+		"bad driver":      "[tunnel.a]\nconfig=\"x\"\ndriver=\"tap\"\n",
+		"bad default":     "[daemon]\ndefault_route=\"somewhere\"\n",
+		"bad lockdown":    "[daemon]\nboot_lockdown=\"yes\"\n",
+		"bad timestamps":  "[daemon]\ntcp_timestamps=\"no\"\n",
+		"bad check mode":  "[daemon]\nconfig_check=\"paranoid\"\n",
+		"auth on wg":      "[tunnel.a]\nconfig=\"x\"\nauth=\"p\"\n",
+		"via direct":      "[tunnel.a]\nconfig=\"x\"\nvia=\"direct\"\n",
+		"via self":        "[tunnel.a]\nconfig=\"x\"\nvia=\"tunnel:a\"\n",
+		"net no crit":     "[[network]]\nname=\"x\"\ndefault_route=\"direct\"\n",
+		"net bad mac":     "[[network]]\nname=\"x\"\ngateway_mac=[\"zz\"]\ndefault_route=\"direct\"\n",
+		"net bad route":   "[[network]]\nname=\"x\"\nssid=[\"a\"]\ndefault_route=\"tunnel:nope\"\n",
+		"net dup":         "[[network]]\nname=\"x\"\nssid=[\"a\"]\ndefault_route=\"direct\"\n[[network]]\nname=\"x\"\nssid=[\"b\"]\ndefault_route=\"direct\"\n",
+		"bad fw mode":     "[firewall]\nmode=\"maybe\"\n",
+		"bad net fw":      "[[network]]\nname=\"x\"\nssid=[\"a\"]\ndefault_route=\"direct\"\nfirewall=\"x\"\n",
+		"disguise kernel": "[tunnel.a]\nconfig=\"x\"\ndriver=\"kernel\"\ndisguise=true\n",
+		"disguise ovpn":   "[tunnel.a]\nconfig=\"x\"\ndriver=\"openvpn\"\ndisguise=true\n",
+		"via loop":        "[tunnel.a]\nconfig=\"x\"\nvia=\"tunnel:b\"\n[tunnel.b]\nconfig=\"y\"\nvia=\"tunnel:a\"\n",
 	} {
 		if _, err := Parse(in); err == nil {
 			t.Errorf("%s: expected error", name)
 		}
+	}
+}
+
+func TestDisguise(t *testing.T) {
+	c, err := Parse("[tunnel.a]\nconfig=\"x\"\ndisguise=true\n[tunnel.b]\nconfig=\"y\"\n")
+	if err != nil || !c.Tunnels["a"].Disguise || c.Tunnels["b"].Disguise {
+		t.Fatalf("%v %+v", err, c)
+	}
+	b, err := c.Encode()
+	if err != nil || strings.Count(string(b), "disguise") != 1 {
+		t.Fatalf("%v\n%s", err, b)
 	}
 }
 

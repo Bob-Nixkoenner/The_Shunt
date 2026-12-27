@@ -70,7 +70,7 @@ func TestWireGuardVia(t *testing.T) {
 	innerBind := &tunnelBind{carrier: outerSrv, v4: netip.MustParseAddr("10.9.0.1")}
 	innerConf, _ := testServer(t, "inner", 51903, innerBind, "10.9.0.1:51903")
 
-	outer, err := newWGTunnel(t.Context(), "outer", outerConf, nil, conn.NewDefaultBind(), nil, 1280)
+	outer, err := newWGTunnel(t.Context(), "outer", outerConf, nil, conn.NewDefaultBind(), nil, 1280, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

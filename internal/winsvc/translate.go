@@ -57,6 +57,8 @@ func translate(c *config.Config, read func(path string) ([]byte, error), torSock
 		User string `json:"user,omitempty"`
 		Pass string `json:"pass,omitempty"`
 		Via  string `json:"via,omitempty"`
+		// Disguise: filler packets before the WireGuard handshake
+		Disguise bool `json:"disguise,omitempty"`
 	}
 	type networkJS struct {
 		Name       string   `json:"name"`
@@ -112,7 +114,7 @@ func translate(c *config.Config, read func(path string) ([]byte, error), torSock
 		if err != nil {
 			return "", nil, fmt.Errorf("tunnel %q: %w", name, err)
 		}
-		tj := tunnelJS{Name: name, Conf: string(b)}
+		tj := tunnelJS{Name: name, Conf: string(b), Disguise: t.Disguise}
 		if t.IsTailscale() {
 			tj.Type = "tailscale"
 		}

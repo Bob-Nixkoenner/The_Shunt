@@ -288,6 +288,9 @@ func PrepareOn(path, cgroupRoot string, env Env) (*Prepared, error) {
 			return nil, fmt.Errorf("tunnel %q: %w", name, err)
 		}
 		p.Confs[name] = wc
+		if t.Disguise {
+			hash += "|disguise"
+		}
 		p.Hashes[name] = hash
 		ti := engine.TunnelInfo{Iface: t.Interface, HasV4: wc.HasIPv4(), HasV6: wc.HasIPv6()}
 		for _, a := range wc.Addresses {
@@ -1030,7 +1033,7 @@ func (d *Daemon) syncTunnels() error {
 			t, err = tunnel.StartOpenVPN(tunnel.OpenVPNSpec{Name: name, Iface: tc.Interface, Config: d.absConf(tc.Config),
 				AuthFile: p.AuthFiles[name], Mark: mark, PIDDir: filepath.Dir(p.Config.Daemon.Socket)}, d.Log, d.signalTunnel)
 		} else {
-			t, err = tunnel.Up(tunnel.Spec{Name: name, Iface: tc.Interface, Driver: tc.Driver, Conf: hopConf(p, name), Mark: mark}, d.Log)
+			t, err = tunnel.Up(tunnel.Spec{Name: name, Iface: tc.Interface, Driver: tc.Driver, Conf: hopConf(p, name), Mark: mark, Disguise: tc.Disguise}, d.Log)
 		}
 		if err != nil {
 			d.Log.Error("tunnel up failed, its traffic stays blocked", "tunnel", name, "err", err)
