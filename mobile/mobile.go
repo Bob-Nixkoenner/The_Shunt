@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -144,11 +145,30 @@ func SetTimezone(name string) error {
 // NetworkChanged.
 func (e *Engine) SetNetwork(link, ssid string) string { return e.e.SetNetwork(link, ssid) }
 
-// SetNetworkInfo is SetNetwork with what tunnels that pause in a home Wi-Fi
-// need ("pause" in the config): id is Android's handle of the network
-// (Network.getNetworkHandle), bssid the access point, "" if unknown.
-func (e *Engine) SetNetworkInfo(id int64, link, ssid, bssid string) string {
-	return e.e.SetNetworkInfo(splitstack.NetInfo{ID: id, Link: link, SSID: ssid, BSSID: bssid})
+// SetNetworkInfo is SetNetwork with what tunnels that pause at home need
+// ("pause" in the config): id is Android's handle of the network
+// (Network.getNetworkHandle), routes the networks reached there without the
+// default route ("192.168.178.0/24 fd00::/64"), key anything that changes with
+// the network's addresses and gateways.
+func (e *Engine) SetNetworkInfo(id int64, link, ssid, routes, key string) string {
+	n := splitstack.NetInfo{ID: id, Link: link, SSID: ssid, Key: key}
+	for _, r := range strings.Fields(routes) {
+		if p, err := netip.ParsePrefix(r); err == nil && p.Bits() > 0 {
+			n.Routes = append(n.Routes, p.Masked())
+		}
+	}
+	return e.e.SetNetworkInfo(n)
+}
+
+// CheckHome asks the server of a WireGuard file once whether it answers at
+// endpoint ("192.168.178.2:51820") on the Wi-Fi of now. JSON: {"state":
+// "paused" (it does) | "no_answer" | "slow" | "elsewhere" | "other_net" |
+// "panic" | "unsupported" | "bad_endpoint" | "checking" (moved meanwhile),
+// "ms": time}. Takes up to a second or two.
+func (e *Engine) CheckHome(tunnel, conf, endpoint string) string {
+	state, ms := e.e.CheckHome(tunnel, conf, endpoint)
+	b, _ := json.Marshal(map[string]any{"state": state, "ms": ms})
+	return string(b)
 }
 
 // NetworkLost is called at once when the network with this id is gone or no

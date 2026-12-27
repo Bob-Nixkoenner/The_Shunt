@@ -33,6 +33,7 @@ type routeLab struct {
 	app  string
 	out  []string          // dialled past the tunnels: "tcp 192.0.2.1:80", bound to network 7: "net7 tcp …"
 	lan  map[string]string // address (192.168.178.2:51820) -> where it really is, on the network now
+	hits map[string]int    // how often an address of lan was dialled
 	gone map[int64]bool    // networks the phone has left: their sockets fail
 }
 
@@ -103,7 +104,7 @@ func greet(l net.Listener, tag string) {
 
 func newRouteLab(t *testing.T, cfg string) *routeLab {
 	t.Helper()
-	l := &routeLab{t: t, app: "app", lan: map[string]string{}, gone: map[int64]bool{}}
+	l := &routeLab{t: t, app: "app", lan: map[string]string{}, hits: map[string]int{}, gone: map[int64]bool{}}
 	tl, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +137,7 @@ func newRouteLab(t *testing.T, cfg string) *routeLab {
 				to = pc.LocalAddr().String()
 			}
 		}
+		l.hits[addr]++
 		l.mu.Unlock()
 		var d net.Dialer
 		return d.DialContext(ctx, network, to)
@@ -150,6 +152,8 @@ func newRouteLab(t *testing.T, cfg string) *routeLab {
 	t.Cleanup(l.e.Stop)
 	return l
 }
+
+func (l *routeLab) asked(addr string) int { l.mu.Lock(); defer l.mu.Unlock(); return l.hits[addr] }
 
 func (l *routeLab) as(app string) *routeLab { l.mu.Lock(); l.app = app; l.mu.Unlock(); return l }
 

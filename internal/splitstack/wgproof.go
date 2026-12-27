@@ -24,11 +24,12 @@ import (
 // private key (and the preshared key) can make. Whoever copies the name of a
 // Wi-Fi cannot answer.
 //
-// What it does not prove is where the server is: somebody who runs a fake
-// Wi-Fi and knows the server's public address can pass the packets on to it
-// over the internet. That takes time a home network does not need, so a slow
-// answer does not count (proofMaxRTT). It raises the bar, it is no proof of
-// the place: a relay close to the home over fast lines can be quick enough.
+// What it does not prove is where the server is: a hostile Wi-Fi that uses
+// the home network's address range and knows the server's public address can
+// pass the packets on to it over the internet, and would be taken for home.
+// That takes time a home network does not need, so a slow answer does not
+// count (proofMaxRTT). It raises the bar, it is no proof of the place: a relay
+// close to the home over fast lines can be quick enough.
 //
 // Only the first half of the handshake is done and no data is sent: the
 // server keeps the session of a running tunnel with the same key. It does

@@ -120,7 +120,7 @@ type config struct {
 	// destination (domain, CIDR, port), before the app rules. See rules.go.
 	Networks []networkConf `json:"networks"`
 	Rules    []ruleConf    `json:"rules"`
-	// Pauses: tunnels that are not needed in some Wi-Fi networks, see pause.go.
+	// Pauses: tunnels that are not needed at home, see pause.go.
 	Pauses []pauseConf `json:"pause,omitempty"`
 
 	// OpenVPN: the openvpn program (Android build, android/build-openvpn.sh)
@@ -312,20 +312,21 @@ type Engine struct {
 	dnsExtra        []netip.Addr
 	ignoreTunnelDNS bool
 	networks        []networkConf
-	link, ssid      string // current network (SetNetwork)
-	gwMAC           string // MAC of its default gateway, "" = unknown
-	netName         string // matching profile, "" = none
-	netID           int64  // NetInfo.ID and .BSSID
-	bssid           string
-	netLost         bool // NetworkLost, until the next SetNetworkInfo
+	link, ssid      string  // current network (SetNetwork)
+	gwMAC           string  // MAC of its default gateway, "" = unknown
+	netName         string  // matching profile, "" = none
+	net             NetInfo // as given to SetNetworkInfo
+	netLost         bool    // NetworkLost, until the next SetNetworkInfo
 	// paused tunnels (pause.go)
 	pauses     []*pauseRule
 	paused     map[string]pauseTrust
 	pauseState map[string]pauseStatus
-	proven     map[string]bool // tunnel + "\x00" + access point: checked on this connection to the Wi-Fi
-	pauseGen   int             // counts networks and rule sets: a check of an old one counts for nothing
+	pauseGen   int // counts networks and rule sets: a check of an old one counts for nothing
 	pauseEnd   bool
+	pausePanic bool            // panic as startPauses saw it
+	pauseCtx   context.Context // of the checks, ends with the network
 	stopPause  context.CancelFunc
+	proofMu    sync.Mutex // one proof at a time
 	pauseWG    sync.WaitGroup
 	domains    domainAddrs
 	filter     *blocklist.Filter // the one in force: baseFilter or the network's (applyNetwork)
@@ -541,8 +542,8 @@ func (e *Engine) setRules(c *config) error {
 	}
 	e.onDemand.Store(c.OnDemand)
 	e.applyNetwork()
-	if !samePauses(e.pauses, pauses) {
-		e.pauses, e.proven = pauses, nil
+	if e.pauseCtx == nil || !samePauses(e.pauses, pauses) {
+		e.pauses = pauses
 		e.startPauses(true)
 	}
 	e.mu.Unlock()
@@ -828,10 +829,12 @@ func (e *Engine) Resumed() {
 // SetPanic blocks everything at once, running connections included.
 func (e *Engine) SetPanic(on bool) {
 	e.ov.SetPanic(on)
+	e.panicChanged()
 	if on {
 		n := e.cut(func(*flow) bool { return true })
 		e.logf("panic: everything blocked, %d connections cut", n)
 	} else {
+		e.afterPause()
 		e.logf("panic lifted")
 	}
 }

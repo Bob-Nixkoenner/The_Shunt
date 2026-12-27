@@ -22,9 +22,10 @@ const (
 	homeID = int64(7)
 )
 
-var homeWiFi = NetInfo{ID: homeID, Link: "wifi", SSID: "home-wifi", BSSID: "ap1"}
+// No name: the app is closed, Android does not tell it.
+var homeWiFi = NetInfo{ID: homeID, Link: "wifi", Routes: []netip.Prefix{netip.MustParsePrefix("192.168.178.0/24")}, Key: "192.168.178.50 192.168.178.1"}
 
-// pauseLab: "home" is not needed in home-wifi; "work" is another tunnel.
+// pauseLab: "home" is not needed at home; "work" is another tunnel.
 func pauseLab(t *testing.T, more map[string]any, maxRTT ...time.Duration) (l *routeLab, home, work labServer, cfg func(...map[string]any) string) {
 	t.Helper()
 	setFor(t, &proofMaxRTT, 5*time.Second) // busy test machines
@@ -32,14 +33,12 @@ func pauseLab(t *testing.T, more map[string]any, maxRTT ...time.Duration) (l *ro
 		proofMaxRTT = maxRTT[0]
 	}
 	setFor(t, &proofWait, 300*time.Millisecond)
-	setFor(t, &pauseRetryMin, 100*time.Millisecond)
-	setFor(t, &pauseRetryMax, 200*time.Millisecond)
+	setFor(t, &pauseRetries, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond})
 	home, work = newLabServer(t, "home", 1), newLabServer(t, "work", 2)
 	cfg = func(ms ...map[string]any) string {
 		m := map[string]any{"tunnels": []map[string]string{{"name": "home", "conf": home.conf}, {"name": "work", "conf": work.conf}},
 			"default": "tunnel:home", "direct_dns": "192.0.2.53",
-			"pause": []map[string]any{{"tunnel": "home", "check": "handshake", "endpoint": homeEP, "dns": "192.168.178.3",
-				"wifi": []map[string]any{{"ssid": "home-wifi"}}}}}
+			"pause": []map[string]any{{"tunnel": "home", "endpoint": homeEP, "dns": "192.168.178.3"}}}
 		for _, x := range append([]map[string]any{more}, ms...) {
 			for k, v := range x {
 				m[k] = v
@@ -127,6 +126,7 @@ func TestPauseAndReturn(t *testing.T) {
 	l.want("home, panic", labWeb, "refused")
 	l.e.SetPanic(false)
 	l.cutSoon("home, panic", def)
+	l.waitState("paused") // proven again
 	def = l.want("home, after panic", labWeb, "direct")
 	l.direct()
 
@@ -152,7 +152,7 @@ func TestPauseAndReturn(t *testing.T) {
 	l.want("home again", labWeb, "direct")
 }
 
-// A Wi-Fi with the right name where the tunnel's server does not answer:
+// A Wi-Fi with the same addresses where the tunnel's server does not answer:
 // nobody there, somebody with another key, somebody who passes the packets on
 // over a slow line. The tunnel stays on, and pauses once the server answers.
 func TestPauseFakeWiFi(t *testing.T) {
@@ -176,16 +176,23 @@ func TestPauseFakeWiFi(t *testing.T) {
 		l.e.SetNetworkInfo(NetInfo{ID: 1, Link: "mobile"})
 	}
 
-	// other reasons to stay on the tunnel
+	// other reasons to stay on the tunnel: the server would answer, but is not asked
 	l.at(homeEP, home.addr)
-	for state, n := range map[string]NetInfo{
-		"no_name":     {ID: 9, Link: "wifi"},
-		"unsupported": {Link: "wifi", SSID: "home-wifi"},
-		"elsewhere":   {ID: 9, Link: "wifi", SSID: "cafe"},
-	} {
-		l.e.SetNetworkInfo(n)
-		l.waitState(state)
-		l.want(state, labWeb, "home")
+	cafe := homeWiFi
+	cafe.ID, cafe.Routes = 9, []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}
+	unknown, wired, unnamed := homeWiFi, homeWiFi, homeWiFi
+	unknown.Routes, wired.Link, unnamed.ID = nil, "ethernet", 0
+	for _, x := range []struct {
+		state string
+		n     NetInfo
+	}{{pauseOtherNet, cafe}, {pauseOtherNet, unknown}, {pauseElsewhere, wired}, {pauseUnsupported, unnamed}} {
+		asked := l.asked(homeEP)
+		l.e.SetNetworkInfo(x.n)
+		l.waitState(x.state)
+		l.want(x.state, labWeb, "home")
+		if n := l.asked(homeEP) - asked; n != 0 {
+			t.Errorf("%s: asked %d times", x.state, n)
+		}
 	}
 	if out := l.direct(); len(out) != 0 {
 		t.Errorf("went out directly: %q", out)
@@ -195,8 +202,50 @@ func TestPauseFakeWiFi(t *testing.T) {
 	l.e.SetNetworkInfo(homeWiFi)
 	l.waitState("no_answer")
 	l.at(homeEP, home.addr)
-	l.waitState("paused") // the server was only late (restarted)
+	l.waitState("paused") // the Wi-Fi was only slow to come up
 	l.want("home after all", labWeb, "direct")
+}
+
+// Where the server does not answer it is asked a few times and then left
+// alone until the network changes; "Test now" asks once more.
+func TestPauseAsksSparingly(t *testing.T) {
+	l, home, _, _ := pauseLab(t, nil)
+	silent, _ := net.ListenPacket("udp", "127.0.0.1:0")
+	defer silent.Close()
+	l.at(homeEP, silent.LocalAddr().String())
+	other := homeWiFi
+	other.ID = 20
+	l.e.SetNetworkInfo(other)
+	l.e.pauseWG.Wait() // the checks end by themselves
+	if n := l.asked(homeEP); n != 1+len(pauseRetries) {
+		t.Errorf("asked %d times", n)
+	}
+	named := other
+	named.SSID = "cafe" // the app was opened: the same network
+	l.e.SetNetworkInfo(named)
+	l.e.pauseWG.Wait()
+	if n := l.asked(homeEP); n != 1+len(pauseRetries) {
+		t.Errorf("asked again without a change: %d times", n)
+	}
+	if st, _ := l.e.CheckHome("home", home.conf, homeEP); st != pauseNoAnswer {
+		t.Errorf("test now: %s", st)
+	}
+	l.at(homeEP, home.addr)
+	if st, _ := l.e.CheckHome("home", home.conf, homeEP); st != pausePaused {
+		t.Errorf("test now, server there: %s", st)
+	}
+	l.waitState("paused") // the rule in force profits
+	l.want("after the test", labWeb, "direct")
+	if st, _ := l.e.CheckHome("home", home.conf, "203.0.113.5:51820"); st != pauseBadEndpoint {
+		t.Errorf("public address: %s", st)
+	}
+	if st, _ := l.e.CheckHome("home", home.conf, "10.1.2.3:51820"); st != pauseOtherNet {
+		t.Errorf("address of another network: %s", st)
+	}
+	l.e.SetNetworkInfo(NetInfo{ID: 1, Link: "mobile"})
+	if st, _ := l.e.CheckHome("home", home.conf, homeEP); st != pauseElsewhere {
+		t.Errorf("on mobile data: %s", st)
+	}
 }
 
 func TestPauseSlowAnswer(t *testing.T) {
@@ -303,52 +352,125 @@ func TestPauseNoWindow(t *testing.T) {
 	}
 }
 
-// Other access points: checked ones keep the pause when the phone moves
-// between them, a new one is checked first. The name alone (check "name")
-// works too, with or without a list of access points.
-func TestPauseAccessPoints(t *testing.T) {
-	l, home, _, cfg := pauseLab(t, nil)
+// The same connection to the Wi-Fi with other addresses or another gateway is
+// another network: no pause before a new proof. A name that becomes known
+// changes nothing.
+func TestPauseChangedNetwork(t *testing.T) {
+	l, home, _, _ := pauseLab(t, nil)
 	silent, _ := net.ListenPacket("udp", "127.0.0.1:0")
 	defer silent.Close()
-	ap := func(b string) NetInfo { n := homeWiFi; n.BSSID = b; return n }
 	l.at(homeEP, home.addr)
-	l.e.SetNetworkInfo(ap("ap1"))
+	l.e.SetNetworkInfo(homeWiFi)
 	l.waitState("paused")
-	c := l.want("ap1", labWeb, "direct")
-	l.e.SetNetworkInfo(ap("ap2"))
-	l.cutSoon("a new access point", c)
-	l.waitState("paused")
-	c = l.want("ap2", labWeb, "direct")
-	l.e.SetNetworkInfo(ap("ap1"))
-	l.stays("back to a checked one", c)
-	l.waitState("paused")
-	l.at(homeEP, silent.LocalAddr().String())
-	l.e.SetNetworkInfo(ap("evil"))
-	l.cutSoon("fake access point", c)
-	l.waitState("no_answer")
-	l.want("fake access point", labWeb, "home")
+	c := l.want("home", labWeb, "direct")
+	n := homeWiFi
+	n.SSID = "home-wifi"
+	l.e.SetNetworkInfo(n)
+	l.stays("name known now", c)
 
-	name := func(bssid ...string) string {
-		w := map[string]any{"ssid": "home-wifi"}
-		if len(bssid) > 0 {
-			w["bssid"] = bssid
-		}
-		return cfg(map[string]any{"pause": []map[string]any{{"tunnel": "home", "check": "name", "wifi": []map[string]any{w}}}})
-	}
-	l.rules(name())
-	l.waitState("paused")
-	l.rules(name("AP1", "ap2"))
-	l.waitState("other_ap")
-	l.want("unknown access point", labWeb, "home")
-	l.e.SetNetworkInfo(ap(""))
-	l.waitState("no_name")
-	l.e.SetNetworkInfo(ap("ap1"))
-	l.waitState("paused")
-	l.want("known access point", labWeb, "direct")
+	n.Key = "192.168.178.50 192.168.178.254"
+	l.e.SetNetworkInfo(n)
+	l.cutSoon("another gateway", c)
+	l.waitState("paused") // proven again
+	c = l.want("another gateway", labWeb, "direct")
+
+	l.at(homeEP, silent.LocalAddr().String())
+	n.Routes = append(slices.Clone(n.Routes), netip.MustParsePrefix("fd00::/64"))
+	l.e.SetNetworkInfo(n)
+	l.want("other networks", labWeb, "home") // at once, while it is being checked
+	l.cutSoon("other networks", c)
+	l.waitState("no_answer")
 }
 
-// The server stops answering while the tunnel is paused (another access
-// point took over unnoticed): the tunnel comes back.
+// Panic goes before everything: with a paused tunnel and a destination rule
+// nothing gets out and nobody is asked for a proof. Afterwards the pause
+// needs a new one.
+func TestPausePanic(t *testing.T) {
+	setFor(t, &pauseRecheck, 30*time.Millisecond) // it would ask all the time
+	l, home, work, cfg := pauseLab(t, map[string]any{"apps": map[string]string{"dir": "direct", "red": "tunnel:home"},
+		"app_dns": map[string]string{"red": "redirect"},
+		"rules":   []map[string]any{{"cidr": []string{"192.168.178.0/24"}, "route": "tunnel:home", "keep_block": true}}})
+	l.at(homeEP, home.addr)
+	l.e.SetNetworkInfo(homeWiFi)
+	l.waitState("paused")
+	def := l.want("home, default", labWeb, "direct")
+	rule := l.as("dir").want("home, rule", labBox, "direct")
+
+	l.e.SetPanic(true)
+	l.cutSoon("panic, default", def)
+	l.cutSoon("panic, rule", rule)
+	if st := l.pauseState("home").State; st != pausePanic {
+		t.Errorf("state in panic: %s", st)
+	}
+	l.e.pauseWG.Wait()
+	l.direct()
+	asked := l.asked(homeEP)
+	blocked := func(when string) {
+		t.Helper()
+		l.as("app").want(when+", default", labWeb, "refused")
+		l.want(when+", rule", labBox, "refused")
+		l.as("dir").want(when+", direct app", labWeb, "refused")
+		l.want(when+", direct app, rule", labBox, "refused")
+		for _, app := range []string{"app", "red"} { // to the VPN's DNS; "red" is redirected
+			if got := l.as(app).lookup(); strings.HasPrefix(got, "192.0.2.") {
+				t.Errorf("%s: %s got the name %s", when, app, got)
+			}
+		}
+	}
+	blocked("panic")
+	// whatever happens meanwhile
+	l.rules(cfg(map[string]any{"pause": []map[string]any{{"tunnel": "home", "endpoint": homeEP}}}))
+	blocked("panic, other rules")
+	l.e.SetNetworkInfo(NetInfo{ID: 1, Link: "mobile"})
+	l.e.SetNetworkInfo(homeWiFi)
+	blocked("panic, home again")
+	if st, _ := l.e.CheckHome("home", home.conf, homeEP); st != pausePanic {
+		t.Errorf("test now in panic: %s", st)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := l.asked(homeEP) - asked; n != 0 {
+		t.Errorf("asked for a proof %d times in panic", n)
+	}
+	if out := l.direct(); len(out) != 0 {
+		t.Errorf("panic: went out %q", out)
+	}
+
+	// lifted where somebody else took over meanwhile: the old proof is worth nothing
+	l.at(homeEP, work.addr)
+	l.e.SetPanic(false)
+	l.as("app").want("lifted, no proof", labWeb, "home")
+	l.as("dir").want("lifted, no proof, rule", labBox, "home")
+	l.waitState("no_answer")
+	if out := l.direct(); len(out) != 0 {
+		t.Errorf("lifted without a proof: went out %q", out)
+	}
+	l.e.SetPanic(true)
+	l.at(homeEP, home.addr)
+	l.e.SetPanic(false)
+	l.waitState("paused")
+	l.want("lifted, new proof, rule", labBox, "direct")
+	if out := l.direct(); !slices.Equal(out, []string{"net7 tcp " + labBox}) {
+		t.Errorf("lifted, new proof: went out %q", out)
+	}
+}
+
+// Started in panic (the app keeps it over restarts): nobody is asked.
+func TestPauseStartedInPanic(t *testing.T) {
+	l, home, _, _ := pauseLab(t, map[string]any{"panic": true})
+	l.at(homeEP, home.addr)
+	l.e.SetNetworkInfo(homeWiFi)
+	l.waitState(pausePanic)
+	l.want("started in panic", labWeb, "refused")
+	if n := l.asked(homeEP); n != 0 {
+		t.Errorf("asked %d times", n)
+	}
+	l.e.SetPanic(false)
+	l.waitState("paused")
+}
+
+// The phone roams to another access point with the app closed: no event, no
+// name, the same addresses. When the server does not answer there, the next
+// recheck ends the pause.
 func TestPauseRecheck(t *testing.T) {
 	setFor(t, &pauseRecheck, 100*time.Millisecond)
 	l, home, work, _ := pauseLab(t, nil)
@@ -371,7 +493,7 @@ func TestPauseLiveChange(t *testing.T) {
 	l.at(homeEP, home.addr)
 	l.e.SetNetworkInfo(homeWiFi)
 	c := l.want("no pause rule", labWeb, "home")
-	on := map[string]any{"pause": []map[string]any{{"tunnel": "home", "check": "handshake", "endpoint": homeEP, "wifi": []map[string]any{{"ssid": "home-wifi"}}}}}
+	on := map[string]any{"pause": []map[string]any{{"tunnel": "home", "endpoint": homeEP}}}
 	l.rules(cfg(on))
 	l.waitState("paused")
 	l.cutSoon("pause added", c)
@@ -381,7 +503,7 @@ func TestPauseLiveChange(t *testing.T) {
 	l.rules(cfg())
 	l.cutSoon("pause removed", c)
 	l.want("pause removed", labWeb, "home")
-	if err := l.e.SetRules(cfg(map[string]any{"pause": []map[string]any{{"tunnel": "nope", "check": "name", "wifi": []map[string]any{{"ssid": "x"}}}}})); err == nil {
+	if err := l.e.SetRules(cfg(map[string]any{"pause": []map[string]any{{"tunnel": "nope", "endpoint": homeEP}}})); err == nil {
 		t.Error("pause for an unknown tunnel accepted")
 	}
 }
@@ -390,7 +512,7 @@ func TestPauseLiveChange(t *testing.T) {
 // the phone has left it.
 func TestLinkRouteBound(t *testing.T) {
 	l, _, _, _ := pauseLab(t, map[string]any{"default": "link:wifi"})
-	l.e.SetNetworkInfo(NetInfo{ID: 5, Link: "wifi", SSID: "cafe"})
+	l.e.SetNetworkInfo(NetInfo{ID: 5, Link: "wifi"})
 	c := l.want("on Wi-Fi", labWeb, "direct")
 	if out := l.direct(); !slices.Equal(out, []string{"net5 tcp " + labWeb}) {
 		t.Errorf("went out %q", out)
@@ -448,7 +570,7 @@ func TestPauseCarrier(t *testing.T) {
 	for _, onDemand := range []bool{true, false} {
 		l := newRouteLab(t, js(map[string]any{"on_demand": onDemand, "default": "tunnel:home", "apps": map[string]string{"in": "tunnel:inner"},
 			"tunnels": []map[string]string{{"name": "home", "conf": outerConf}, {"name": "inner", "conf": innerConf, "via": "home"}},
-			"pause":   []map[string]any{{"tunnel": "home", "check": "handshake", "endpoint": homeEP, "wifi": []map[string]any{{"ssid": "home-wifi"}}}}}))
+			"pause":   []map[string]any{{"tunnel": "home", "endpoint": homeEP}}}))
 		l.at(homeEP, pc.LocalAddr().String())
 		http := func() string { return get(t, l.apps) }
 		if got := http(); got != "tunnel=outer" {
@@ -477,25 +599,23 @@ func TestPauseConfig(t *testing.T) {
 	check := func(pause string) error {
 		return CheckConfig(`{"tunnels":[{"name":"home","conf":` + js(s.conf) + `},{"name":"tor","type":"tor","conf":"client = builtin"},{"name":"ov","type":"openvpn","conf":"x"}],"pause":[` + pause + `]}`)
 	}
-	wifi := `"wifi":[{"ssid":"a"}]`
 	for p, ok := range map[string]bool{
-		`{"tunnel":"home","check":"handshake","endpoint":"192.168.1.2:51820",` + wifi + `}`:               true,
-		`{"tunnel":"home","check":"handshake","endpoint":"[fd00::2]:51820","dns":"fd00::3",` + wifi + `}`: true,
-		`{"tunnel":"home","check":"name",` + wifi + `}`:                                                   true,
-		`{"tunnel":"ov","check":"name","wifi":[{"ssid":"a","bssid":["b"]}]}`:                              true,
-		`{"tunnel":"ov","check":"handshake","endpoint":"192.168.1.2:51820",` + wifi + `}`:                 false,
-		`{"tunnel":"tor","check":"name",` + wifi + `}`:                                                    false,
-		`{"tunnel":"nope","check":"name",` + wifi + `}`:                                                   false,
-		`{"tunnel":"home",` + wifi + `}`:                                                                  false,
-		`{"tunnel":"home","check":"ssid",` + wifi + `}`:                                                   false,
-		`{"tunnel":"home","check":"name"}`:                                                                false,
-		`{"tunnel":"home","check":"name","wifi":[{"ssid":""}]}`:                                           false,
-		`{"tunnel":"home","check":"handshake",` + wifi + `}`:                                              false,
-		`{"tunnel":"home","check":"handshake","endpoint":"home.example:51820",` + wifi + `}`:              false,
-		`{"tunnel":"home","check":"handshake","endpoint":"203.0.113.5:51820",` + wifi + `}`:               false, // answers from everywhere
-		`{"tunnel":"home","check":"handshake","endpoint":"127.0.0.1:51820",` + wifi + `}`:                 false,
-		`{"tunnel":"home","check":"name","dns":"pi.hole",` + wifi + `}`:                                   false,
-		`{"tunnel":"home","check":"name",` + wifi + `},{"tunnel":"home","check":"name",` + wifi + `}`:     false,
+		`{"tunnel":"home","endpoint":"192.168.1.2:51820"}`:               true,
+		`{"tunnel":"home","endpoint":"[fd00::2]:51820","dns":"fd00::3"}`: true,
+		// from before: by the name of the Wi-Fi alone
+		`{"tunnel":"home","check":"name","wifi":[{"ssid":"a"}]}`: false,
+		`{"tunnel":"home"}`: false,
+		`{"tunnel":"ov","endpoint":"192.168.1.2:51820"}`:                                                    false,
+		`{"tunnel":"tor","endpoint":"192.168.1.2:51820"}`:                                                   false,
+		`{"tunnel":"nope","endpoint":"192.168.1.2:51820"}`:                                                  false,
+		`{"tunnel":"home","endpoint":"home.example:51820"}`:                                                 false,
+		`{"tunnel":"home","endpoint":"192.168.1.2"}`:                                                        false,
+		`{"tunnel":"home","endpoint":"192.168.1.2:0"}`:                                                      false,
+		`{"tunnel":"home","endpoint":"203.0.113.5:51820"}`:                                                  false, // answers from everywhere
+		`{"tunnel":"home","endpoint":"100.64.0.1:51820"}`:                                                   false,
+		`{"tunnel":"home","endpoint":"127.0.0.1:51820"}`:                                                    false,
+		`{"tunnel":"home","endpoint":"192.168.1.2:51820","dns":"pi.hole"}`:                                  false,
+		`{"tunnel":"home","endpoint":"192.168.1.2:51820"},{"tunnel":"home","endpoint":"192.168.1.3:51820"}`: false,
 	} {
 		if err := check(p); (err == nil) != ok {
 			t.Errorf("%s: %v", p, err)
@@ -507,7 +627,16 @@ func TestPauseConfig(t *testing.T) {
 // upload through the tunnel that is the tunnel's own socket, so its packets
 // are held back for the check (gateBind); without that nearly every one fails.
 func TestProofBusyTunnel(t *testing.T) {
-	l, home, _, _ := pauseLab(t, map[string]any{"pause": nil})
+	for _, disguise := range []bool{false, true} { // filler packets are another layer around the socket
+		t.Run(fmt.Sprint("disguise ", disguise), func(t *testing.T) { proofBusyTunnel(t, disguise) })
+	}
+}
+
+func proofBusyTunnel(t *testing.T, disguise bool) {
+	home := newLabServer(t, "home", 1)
+	setFor(t, &proofMaxRTT, 5*time.Second)
+	setFor(t, &proofWait, 300*time.Millisecond)
+	l := newRouteLab(t, js(map[string]any{"default": "tunnel:home", "tunnels": []map[string]any{{"name": "home", "conf": home.conf, "disguise": disguise}}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -530,13 +659,16 @@ func TestProofBusyTunnel(t *testing.T) {
 	}
 	p := &pauseRule{}
 	p.wg, _ = parseWG(home.conf)
-	bind := l.e.tunnel("home").dev.Bind().(*gateBind)
+	gate := l.e.tunnel("home").gate
+	if gate == nil {
+		t.Fatal("the tunnel's packets cannot be held")
+	}
 	for i := range 5 {
 		c, err := net.Dial("udp", home.addr)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := proveServer(ctx, p.wg, c, bind.hold); err != nil {
+		if _, err := proveServer(ctx, p.wg, c, gate.hold); err != nil {
 			t.Errorf("check %d: %v", i, err)
 		}
 		c.Close()

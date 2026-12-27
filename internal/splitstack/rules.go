@@ -348,18 +348,11 @@ func (e *Engine) setNetwork(ni *NetInfo) string {
 	e.mu.Lock()
 	oldDef, oldDirect, oldLink := e.def, e.direct, e.link
 	if ni != nil {
-		same := !e.netLost && ni.ID == e.netID && ni.Link == e.link && ni.SSID == e.ssid // but for the access point
+		same := !e.netLost && ni.sameNet(e.net)
+		e.netLost, e.net = false, *ni
+		e.link, e.ssid, e.gwMAC = ni.Link, ni.SSID, ni.GatewayMAC
 		if !same {
-			e.proven = nil
-		}
-		moved := ni.BSSID != e.bssid
-		e.netLost = false
-		e.link, e.ssid, e.gwMAC, e.netID, e.bssid = ni.Link, ni.SSID, ni.GatewayMAC, ni.ID, ni.BSSID
-		if same && moved {
-			e.keepTrust(ni.BSSID)
-		}
-		if !same || moved {
-			e.startPauses(!same)
+			e.startPauses(true)
 		}
 	}
 	link, ssid := e.link, e.ssid

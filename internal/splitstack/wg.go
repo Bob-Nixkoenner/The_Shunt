@@ -37,6 +37,7 @@ type wgTunnel struct {
 	v4      bool
 	v6      bool
 	conf    *wgconf.Config // for re-resolving endpoints
+	gate    *gateBind      // its socket, if it can be held for a proof (pause.go)
 	mon     health.Monitor
 
 	// On demand (ondemand.go): lazy tunnels may sleep; a dormant one is only
@@ -217,6 +218,7 @@ func newWGTunnel(ctx context.Context, name, conf string, r *net.Resolver, bind c
 	if err != nil {
 		return nil, err
 	}
+	t.gate, _ = bind.(*gateBind)
 	if wrap != nil {
 		bind = wrap(bind, c, mtu)
 	}
