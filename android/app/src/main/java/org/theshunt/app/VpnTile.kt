@@ -29,7 +29,7 @@ import org.json.JSONObject
 /** What the VPN tile shows and does; no Android in here, see VpnTileTest. */
 object VpnTileLogic {
     enum class State { OFF, STARTING, ON, BLOCKED, UNAVAILABLE }
-    enum class Action { NONE, START, STOP, OPEN_APP }
+    enum class Action { NONE, START, STOP, OPEN_APP, RELEASE }
 
     /**
      * What is up comes first: a VPN that Android started (always-on) shows as on and can be
@@ -53,6 +53,9 @@ object VpnTileLogic {
         State.STARTING -> Action.NONE
         State.BLOCKED, State.UNAVAILABLE -> Action.OPEN_APP
     }
+
+    /** During panic switching off is no way out: the tap leads to the release (PIN). Starting is fine, the VPN comes up blocked. */
+    fun inPanic(a: Action) = if (a == Action.STOP) Action.RELEASE else a
 
     /** Protection off only by who can unlock the phone; on from the lock screen is fine. */
     fun needsUnlock(a: Action, locked: Boolean, secure: Boolean) = a == Action.STOP && (locked || secure)
@@ -118,6 +121,7 @@ class VpnTile : TileService() {
         scope.launch {
             val s = withContext(Dispatchers.IO) { state() }
             val action = VpnTileLogic.tap(s) { runCatching { VpnService.prepare(this@VpnTile) == null }.getOrDefault(false) }
+                .let { if (Panic.on.value) VpnTileLogic.inPanic(it) else it }
             if (VpnTileLogic.needsUnlock(action, isLocked, isSecure)) {
                 // the VPN may have failed (blocked) while the phone was being unlocked: that is not switched off here
                 unlockAndRun { if (VpnState.running.value && !VpnState.blocked.value) act(action) }
@@ -129,6 +133,7 @@ class VpnTile : TileService() {
         when (a) {
             VpnTileLogic.Action.NONE -> {}
             VpnTileLogic.Action.OPEN_APP -> openApp()
+            VpnTileLogic.Action.RELEASE -> openApp(Panic.release(this))
             VpnTileLogic.Action.STOP -> ShuntVpnService.stop(this)
             VpnTileLogic.Action.START -> try {
                 ShuntVpnService.start(this)
@@ -140,8 +145,7 @@ class VpnTile : TileService() {
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
-    private fun openApp() {
-        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun openApp(i: Intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) {
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         } else {

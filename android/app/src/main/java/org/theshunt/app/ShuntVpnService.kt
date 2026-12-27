@@ -90,17 +90,16 @@ class ShuntVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // the one place every "off" goes through (switch, tiles, notification): not during
+            // panic, that is lifted first (PIN, PanicReleaseActivity)
+            if (Panic.on.value) {
+                Log.i(TAG, "stop refused: panic is on")
+                if (VpnState.engine == null && !VpnState.blocked.value && !VpnState.startRequested) stopSelf(startId) else notifyStatus()
+                return START_STICKY
+            }
             stopForGood()
             stopSelf(startId) // not if a newer start came in meanwhile
             return START_NOT_STICKY
-        }
-        if (intent?.action == ACTION_PANIC) {
-            VpnState.engine?.let { e ->
-                val on = e.status().let { org.json.JSONObject(it).optJSONObject("override")?.optBoolean("panic") } ?: false
-                e.setPanic(!on)
-                notifyStatus()
-            }
-            return START_STICKY
         }
         // a foreground service with a status notification: Android does not
         // stop it to save memory, and the user sees that the VPN runs
@@ -147,7 +146,9 @@ class ShuntVpnService : VpnService() {
         runCatching { old?.close() }
         try {
             runCatching { Mobile.setTimezone(java.util.TimeZone.getDefault().id) } // log times in local time
-            VpnState.engine = Mobile.start(pfd.fd.toLong(), conf, CorePlatform(cm, packageManager))
+            // panic: the core blocks from its first packet on; until it runs, nobody reads the TUN
+            VpnState.engine = Mobile.start(pfd.fd.toLong(), PanicLogic.coreConfig(conf, Panic.on.value), CorePlatform(cm, packageManager))
+            Panic.sync() // switched on or lifted while the core started
             // every real network, not the default one: our own default network is this VPN,
             // so a default network callback never saw Wi-Fi <-> mobile data
             val real = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -158,6 +159,7 @@ class ShuntVpnService : VpnService() {
             VpnState.blocked.value = false
             VpnState.service = this
             VpnState.refreshKillSwitch()
+            Panic.refresh()
             notifyStatus()
             Watchdog.setWanted(this, true)
             watchdog.post(pushWatchdog)
@@ -301,6 +303,7 @@ class ShuntVpnService : VpnService() {
         val text = when {
             blocked -> T("No internet: the VPN could not start, everything is blocked. Error: {error}", "error" to (VpnState.error.value ?: "?"))
             e == null && VpnState.startRequested -> T("Starting…") // a restart between the old and the new engine
+            e == null && Panic.on.value -> T("PANIC is on, but NOTHING is blocked: the VPN does not run. Open the app.")
             e == null -> VpnState.error.value?.let { T("Error: {error}", "error" to it) } ?: T("Off")
             ov?.optBoolean("panic") == true -> T("PANIC – everything blocked")
             (ov?.optLong("pass_left") ?: 0) > 0 -> T("PASS – unprotected")
@@ -320,8 +323,15 @@ class ShuntVpnService : VpnService() {
         }
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags)
-        val panic = PendingIntent.getService(this, 1, Intent(this, ShuntVpnService::class.java).setAction(ACTION_PANIC), flags)
-        val stop = PendingIntent.getService(this, 2, Intent(this, ShuntVpnService::class.java).setAction(ACTION_STOP), flags)
+        val inPanic = Panic.on.value
+        val action = { title: String, i: PendingIntent -> Notification.Action.Builder(null, title, i) }
+        // on at once, also on the lock screen; it never switches off
+        val panic = PendingIntent.getBroadcast(this, 1, Intent(this, PanicReceiver::class.java).setAction(PanicReceiver.ACTION_ON).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), flags)
+        val release = PendingIntent.getActivity(this, 4, Panic.release(this), flags)
+        // off only on an unlocked phone
+        val stop = if (Build.VERSION.SDK_INT >= 31) {
+            action(T("Stop"), PendingIntent.getService(this, 2, Intent(this, ShuntVpnService::class.java).setAction(ACTION_STOP), flags)).setAuthenticationRequired(true)
+        } else action(T("Stop"), PendingIntent.getActivity(this, 2, Intent(this, StopActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags))
         val retry = PendingIntent.getForegroundService(this, 3, Intent(this, ShuntVpnService::class.java), flags)
         return Notification.Builder(this, CHANNEL)
             .apply { if (active > 0) setSmallIcon(StatusIcon.create(active)) else setSmallIcon(R.drawable.ic_notify) }
@@ -331,9 +341,12 @@ class ShuntVpnService : VpnService() {
             .setContentIntent(open)
             .setOngoing(true)
             .setShowWhen(false)
-            // without an engine there is nothing to panic: offer a new start instead
-            .addAction(if (blocked) Notification.Action.Builder(null, T("Try again"), retry).build() else Notification.Action.Builder(null, T("Panic"), panic).build())
-            .addAction(Notification.Action.Builder(null, T("Stop"), stop).build())
+            // everything is blocked already: offer a new start instead of panic
+            .apply {
+                if (blocked) addAction(action(T("Try again"), retry).build())
+                else if (!inPanic) addAction(action(T("Panic"), panic).build())
+                addAction(if (inPanic) action(T("Lift panic"), release).build() else stop.build())
+            }
             .build()
     }
 
@@ -394,9 +407,11 @@ class ShuntVpnService : VpnService() {
     override fun onRevoke() { // another VPN took over, or the user switched it off
         stopForGood()
         super.onRevoke()
+        if (Panic.on.value) Panic.takeBack(applicationContext)
     }
 
     override fun onDestroy() {
+        VpnState.startRequested = false // a newer start sets it again; left on, the watchdog and panic would wait for a start that never comes
         worker.execute { stopEngine() }
         super.onDestroy()
     }
@@ -440,7 +455,6 @@ class ShuntVpnService : VpnService() {
         private var tun: ParcelFileDescriptor? = null
         private var netCallback: ConnectivityManager.NetworkCallback? = null
         const val ACTION_STOP = "org.theshunt.app.STOP"
-        const val ACTION_PANIC = "org.theshunt.app.PANIC"
         private const val CHANNEL = "status"
         const val NOTIFY_ID = 1
         const val NOTIFY_REFRESH_MS = 10 * 60_000L
@@ -452,7 +466,10 @@ class ShuntVpnService : VpnService() {
          * service from the background is allowed for an app the user granted the VPN
          * (ACTIVATE_VPN app op), also from Android 12 on; onStartCommand goes foreground at once.
          */
-        fun start(ctx: Context) = ctx.startForegroundService(Intent(ctx, ShuntVpnService::class.java))
+        fun start(ctx: Context) {
+            ctx.startForegroundService(Intent(ctx, ShuntVpnService::class.java))
+            VpnState.startRequested = true // already now: a second start meanwhile (panic, watchdog) is not needed
+        }
         fun stop(ctx: Context) = ctx.startService(Intent(ctx, ShuntVpnService::class.java).setAction(ACTION_STOP))
 
         /** Applies changed app rules to the running core without dropping the VPN. */

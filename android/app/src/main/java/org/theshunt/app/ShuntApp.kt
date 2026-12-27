@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import com.journeyapps.barcodescanner.CaptureActivity
+import kotlinx.coroutines.MainScope
 
 /**
  * The core writes a tunnel's OpenVPN config (files/openvpn/<name>/tunnel.ovpn) and
@@ -41,6 +42,7 @@ class ShuntApp : Application() {
     override fun onCreate() {
         super.onCreate()
         I18n.init(this)
+        Panic.init(this) // before any service, tile or widget asks
         wipeStartFiles(filesDir)
         // the QR scanner shows a tunnel's private key: keep it out of
         // screenshots, screen recordings and the recent-apps preview
@@ -63,7 +65,8 @@ class ShuntApp : Application() {
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addDataScheme("package")
         })
-        // a bit later: on boot or for always-on, Android starts the VPN itself
-        Handler(Looper.getMainLooper()).postDelayed({ Watchdog.restartIfNeeded(this, "process start") }, 3000)
+        Panic.watch(this, MainScope())
+        // a bit later: on boot or for always-on, Android starts the VPN itself (panic does not wait that long)
+        Handler(Looper.getMainLooper()).postDelayed({ Watchdog.restartIfNeeded(this, "process start") }, if (Panic.on.value) 300 else 3000)
     }
 }

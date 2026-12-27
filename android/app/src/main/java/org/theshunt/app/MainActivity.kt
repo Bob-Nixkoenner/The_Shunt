@@ -182,9 +182,12 @@ private fun Header(status: JSONObject?, band: Boolean = false) {
     val running by VpnState.running.collectAsStateWithLifecycle()
     val blocked by VpnState.blocked.collectAsStateWithLifecycle()
     val lockdown by VpnState.lockdown.collectAsStateWithLifecycle()
-    val ov = status?.optJSONObject("override")
-    val panic = ov?.optBoolean("panic") ?: false
-    val passLeft = ov?.optLong("pass_left") ?: 0L
+    val passLeft = status?.optJSONObject("override")?.optLong("pass_left") ?: 0L
+    val ctx = LocalContext.current
+    val panicOn by Panic.on.collectAsStateWithLifecycle()
+    val panicState by Panic.state.collectAsStateWithLifecycle()
+    // panic with the VPN not allowed yet: Android asks, then it starts blocked
+    val askVpn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { Panic.turnOn(ctx) }
     Column(Modifier.background(c.bg).statusBarsPadding()) {
         if (band) Text(
             T(Level.Opsec.label).uppercase(), Modifier.fillMaxWidth().background(c.accent).padding(vertical = 2.dp)
@@ -200,9 +203,13 @@ private fun Header(status: JSONObject?, band: Boolean = false) {
             val big = bigFont()
             val pill: @Composable () -> Unit = {
                 when {
+                    panicOn -> when (panicState) {
+                        PanicLogic.State.ACTIVE -> Pill("PANIC", Tone.Bad)
+                        PanicLogic.State.NOT_BLOCKING -> Pill("NOT blocked", Tone.Warn)
+                        else -> Pill("starting", Tone.Warn)
+                    }
                     blocked -> Pill("blocked", Tone.Bad)
                     !running -> Pill("off")
-                    panic -> Pill("PANIC", Tone.Bad)
                     passLeft > 0 -> Pill(T("PASS {time}", "time" to "%d:%02d".format(passLeft / 60, passLeft % 60)), Tone.Bad)
                     !lockdown -> Pill("no kill switch", Tone.Warn)
                     else -> Pill("protected", Tone.Ok)
@@ -218,11 +225,11 @@ private fun Header(status: JSONObject?, band: Boolean = false) {
                 pill()
             }
             Spacer(Modifier.width(8.dp))
-            if (running) {
-                ShuntButton(if (panic) T("Release") else T("PANIC"), {
-                    VpnState.engine?.setPanic(!panic)
-                }, kind = Tone.Bad)
-            }
+            // on at once; off only through the release, which asks for the phone's PIN
+            ShuntButton(if (panicOn) T("Release") else T("PANIC"), {
+                if (Panic.on.value) ctx.startActivity(Panic.release(ctx))
+                else if (Panic.turnOn(ctx) == PanicLogic.State.NOT_BLOCKING) runCatching { VpnService.prepare(ctx) }.getOrNull()?.let { askVpn.launch(it) }
+            }, kind = Tone.Bad)
         }
         HorizontalDivider(color = if (band) c.accent else c.line)
     }
@@ -260,7 +267,8 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
         if (intent != null) askVpn.launch(intent) else ShuntVpnService.start(ctx)
     }
     val ov = status?.optJSONObject("override")
-    val panic = ov?.optBoolean("panic") ?: false
+    val panic by Panic.on.collectAsStateWithLifecycle()
+    val panicState by Panic.state.collectAsStateWithLifecycle()
     val passLeft = ov?.optLong("pass_left") ?: 0L
 
     Column(
@@ -273,13 +281,26 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
             "The VPN could not start. So that nothing gets out unprotected, all apps stay offline until it runs. Fix the cause and try again, or switch the VPN off (without Android's own block, apps then go out unprotected).",
             bad = true,
         ) { ShuntLink("Try again", { start() }) }
-        if (panic) Banner("Panic", "Everything is blocked, running connections were cut.", bad = true)
+        if (panic) when (panicState) {
+            PanicLogic.State.ACTIVE -> Banner("Panic", "Everything is blocked, running connections were cut. Only the phone's PIN, pattern or password lifts it.", bad = true) {
+                if (!lockdown) {
+                    Hint("Android's own block is off.")
+                    Hint(PANIC_LIMITS)
+                    ShuntLink("Open VPN settings", { ctx.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) })
+                }
+            }
+            PanicLogic.State.NOT_BLOCKING -> Banner(
+                "Panic is on, but NOTHING is blocked",
+                "The VPN does not run: Android has not allowed it, another VPN app took over, or the start failed.", bad = true,
+            ) { ShuntLink("Block now", { start() }) }
+            else -> Banner("Panic", "The VPN starts and blocks everything.", bad = true)
+        }
         else if (passLeft > 0) Banner(
             "Pass – unprotected",
             "Everything goes direct: your real IP, no tunnels, no blocks, no DNS filter. Connections opened meanwhile are cut when it ends.",
             bad = true,
         ) { ShuntLink("End pass now", { VpnState.engine?.pass(0) }) }
-        if (running && !lockdown) {
+        if (running && !lockdown && !panic) {
             // the only real kill switch on Android is the system's: without
             // it, apps get out unprotected while the VPN (re)starts or crashes
             Banner(
@@ -324,19 +345,19 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
                 }
                 Switch(
                     checked = running || blocked, // blocked: the TUN is up, switching off must work
-                    onCheckedChange = { on -> if (!on) ShuntVpnService.stop(ctx) else start() },
+                    onCheckedChange = { on -> if (on) start() else if (panic) ctx.startActivity(Panic.release(ctx)) else ShuntVpnService.stop(ctx) },
                     colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.accentInk),
                 )
             }
             if (running) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Gap.buttons), verticalArrangement = Arrangement.spacedBy(Gap.buttons)) {
-                    ShuntButton(
+                    if (!panic) ShuntButton(
                         if (passLeft > 0) T("End pass") else T("Pass 5 min"),
                         { if (passLeft > 0) VpnState.engine?.pass(0) else confirmPass = true },
                     )
                     // for changed tunnels: the service swaps the TUN without a gap, off and on again leaves one.
-                    // Not during panic: the new engine would start without it
-                    if (!panic) ShuntButton("Restart", { ShuntVpnService.start(ctx) })
+                    // During panic too: the new engine starts in panic
+                    ShuntButton("Restart", { ShuntVpnService.start(ctx) })
                 }
                 status?.let {
                     Hint(T("Connections {flows} · blocked {blocked} · DNS names filtered {names}", "flows" to it.optLong("flows"), "blocked" to it.optLong("blocked"), "names" to it.optLong("dns_blocked")))
@@ -362,7 +383,7 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
             }
         }
 
-        if (running) {
+        if (running && !panic) {
             Section("Leak test", action = {
                 ShuntButton(if (leakRunning) T("Running…") else if (leak == null) T("Run") else T("Run again"), {
                     leakRunning = true
@@ -1243,6 +1264,7 @@ private fun SettingsScreen(settings: Settings, update: (Settings) -> Unit) {
         if (settings.shows("wifi.list")) Section("Known Wi-Fi networks") { KnownWifiSection(settings, update) }
         DefenseSettingsSection(settings, update)
         AppearanceSection()
+        PanicSection()
         if (Build.VERSION.SDK_INT >= 33) VpnTileSection()
         PrivacySection()
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PANIC widget: tap again, or panic is on but nothing blocks -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FF9A5B00" />
+    <stroke android:width="2dp" android:color="#FFFFB300" />
+    <corners android:radius="16dp" />
+</shape>
