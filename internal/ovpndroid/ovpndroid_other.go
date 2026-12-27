@@ -14,6 +14,7 @@ type Options struct {
 	Exe, Config, Dir, User, Pass string
 	MTU                          int
 	Protect                      func(fd int) bool
+	Up                           func(*netstack.Net, []netip.Addr)
 	Logf                         func(format string, args ...any)
 }
 

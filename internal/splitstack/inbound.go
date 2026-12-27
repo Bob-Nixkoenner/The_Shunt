@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/wgconf"
 )
 
 // Inbound: connections that arrive through a tunnel are normally refused,
@@ -69,9 +72,10 @@ func parseInboundFrom(list []string) (map[netip.Addr]bool, error) {
 // inboundHost is where accepted connections go; a variable for tests.
 var inboundHost = "127.0.0.1"
 
-// startInbound opens the listeners in the tunnel's network. It returns a
-// stop function, nil if nothing is configured or the tunnel has no network.
-func (e *Engine) startInbound(t *wgTunnel, tc tunnelConf) func() {
+// startInbound opens the listeners in the network n of a tunnel, on its own
+// addresses there. It returns a stop function, nil if nothing is configured
+// or the tunnel has no network.
+func (e *Engine) startInbound(n *netstack.Net, addrs []netip.Addr, tc tunnelConf) func() {
 	if len(tc.Inbound) == 0 {
 		return nil
 	}
@@ -85,11 +89,9 @@ func (e *Engine) startInbound(t *wgTunnel, tc tunnelConf) func() {
 		e.logf("tunnel %s: %v", tc.Name, err)
 		return nil
 	}
-	n := t.netw()
 	if n == nil {
 		return nil
 	}
-	addrs := tunnelAddrs(t)
 	if len(addrs) == 0 {
 		e.logf("tunnel %s: inbound: no tunnel address known", tc.Name)
 		return nil
@@ -125,15 +127,25 @@ func (e *Engine) startInbound(t *wgTunnel, tc tunnelConf) func() {
 	}
 }
 
-// tunnelAddrs: the addresses of this device inside the tunnel.
-func tunnelAddrs(t *wgTunnel) []netip.Addr {
-	var out []netip.Addr
-	if t.isOVPN() {
-		if ot := t.ovpnTunnel(); ot != nil {
-			out = append(out, ot.Addrs()...)
-		}
-	} else if t.conf != nil {
-		for _, p := range t.conf.Addresses {
+// ovpnInbound (ovpndroid.Options.Up) opens the listeners of an OpenVPN
+// tunnel: its network exists only once openvpn has connected, and is another
+// one when the server hands out other addresses or openvpn was restarted.
+// The calls of one openvpn come one after the other, and the next openvpn
+// starts only after the last has ended (as does close).
+func (e *Engine) ovpnInbound(t *wgTunnel, n *netstack.Net, addrs []netip.Addr) {
+	if n == t.inboundNet {
+		return // still open
+	}
+	if t.stopInbound != nil {
+		t.stopInbound()
+	}
+	t.inboundNet, t.stopInbound = n, e.startInbound(n, addrs, t.ovpnConf)
+}
+
+// confAddrs: the addresses of this device inside a WireGuard tunnel.
+func confAddrs(c *wgconf.Config) (out []netip.Addr) {
+	if c != nil {
+		for _, p := range c.Addresses {
 			out = append(out, p.Addr())
 		}
 	}
@@ -189,8 +201,17 @@ func (e *Engine) inboundUDP(name string, c net.PacketConn, port uint16, from map
 	}
 	var mu sync.Mutex
 	sessions := map[string]*sess{}
+	done := make(chan struct{})
+	defer close(done)
 	go func() { // end quiet sessions
-		for range time.Tick(inboundUDPIdle / 4) {
+		tick := time.NewTicker(inboundUDPIdle / 4)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
 			mu.Lock()
 			for k, s := range sessions {
 				if time.Since(s.last) > inboundUDPIdle {

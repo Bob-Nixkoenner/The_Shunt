@@ -46,7 +46,11 @@ type Options struct {
 	// Protect excludes a socket of openvpn from the VPN (VpnService.protect);
 	// nil: not needed (openvpn's UID is outside the VPN anyway).
 	Protect func(fd int) bool
-	Logf    func(format string, args ...any)
+	// Up is called each time openvpn has connected, with the network it now
+	// has (a new one, or the one from before when the addresses stayed the
+	// same). Never after Done is closed. nil: nothing.
+	Up   func(n *netstack.Net, addrs []netip.Addr)
+	Logf func(format string, args ...any)
 }
 
 // Tunnel is one running openvpn.
@@ -336,11 +340,15 @@ func (t *Tunnel) handle(line string) error {
 		if len(f) > 1 {
 			t.mu.Lock()
 			t.connected = f[1] == "CONNECTED"
+			n, addrs := t.net, t.local
 			t.mu.Unlock()
+			t.o.Logf("openvpn state %s", f[1])
 			if f[1] == "CONNECTED" {
 				t.readyOnce.Do(func() { close(t.ready) })
+				if t.o.Up != nil && n != nil {
+					t.o.Up(n, addrs)
+				}
 			}
-			t.o.Logf("openvpn state %s", f[1])
 		}
 	case strings.HasPrefix(line, ">BYTECOUNT:"):
 		f := strings.Split(strings.TrimPrefix(line, ">BYTECOUNT:"), ",")

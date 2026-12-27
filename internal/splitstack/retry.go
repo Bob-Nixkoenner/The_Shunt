@@ -58,7 +58,9 @@ func (e *Engine) startTunnel(ctx context.Context, t tunnelConf, maySleep bool) (
 		wt.err = err.Error()
 		return wt, err
 	}
-	wt.stopInbound = e.startInbound(wt, t)
+	if t.Type != typeOpenVPN { // that one opens them when it is connected (ovpnInbound)
+		wt.stopInbound = e.startInbound(wt.net, confAddrs(wt.conf), t)
+	}
 	return wt, nil
 }
 

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
-	"github.com/Bob-Nixkoenner/the_shunt/internal/wgconf"
 	"golang.zx2c4.com/wireguard/tun"
 )
 
@@ -43,8 +42,7 @@ func inboundSetup(t *testing.T, from []string) (peer *netstack.Net, stop func())
 	}
 	pipeTUNs(atun, btun)
 	e := &Engine{o: Options{Log: func(s string) { t.Log(s) }}}
-	tn := &wgTunnel{name: "x", net: anet, conf: &wgconf.Config{Addresses: []netip.Prefix{netip.MustParsePrefix("10.9.0.1/24")}}}
-	return bnet, e.startInbound(tn, tunnelConf{Name: "x", Inbound: []string{"tcp/15716", "udp/15716"}, InboundFrom: from})
+	return bnet, e.startInbound(anet, []netip.Addr{netip.MustParseAddr("10.9.0.1")}, tunnelConf{Name: "x", Inbound: []string{"tcp/15716", "udp/15716"}, InboundFrom: from})
 }
 
 func TestInboundTCPAndUDP(t *testing.T) {

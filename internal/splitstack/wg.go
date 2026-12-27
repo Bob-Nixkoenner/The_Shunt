@@ -63,7 +63,8 @@ type wgTunnel struct {
 	torType bool
 	tor     *torTunnel
 
-	stopInbound func() // closes the inbound listeners (inbound.go)
+	stopInbound func()        // closes the inbound listeners (inbound.go)
+	inboundNet  *netstack.Net // OpenVPN: the network they are in
 }
 
 func (t *wgTunnel) isOVPN() bool { return t.ovpnConf.Type == typeOpenVPN }
@@ -294,6 +295,9 @@ func resolveEndpoint(ctx context.Context, ep string, r *net.Resolver) (netip.Add
 }
 
 func (t *wgTunnel) close() {
+	if ot := t.ovpnTunnel(); ot != nil {
+		ot.Close() // first: until it ended it may open inbound listeners
+	}
 	if t.stopInbound != nil {
 		t.stopInbound()
 	}
@@ -302,9 +306,6 @@ func (t *wgTunnel) close() {
 	}
 	if t.ts != nil {
 		t.ts.close()
-	}
-	if ot := t.ovpnTunnel(); ot != nil {
-		ot.Close()
 	}
 	if t.via != nil {
 		t.via.Close()
