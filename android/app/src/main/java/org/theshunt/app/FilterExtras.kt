@@ -33,6 +33,25 @@ fun withAllowed(text: String, name: String): String {
     return (if (text.isEmpty() || text.endsWith("\n")) text else text + "\n") + line + "\n"
 }
 
+/** A list the core could not read; [old]: the names it read before from this list still apply. */
+data class FilterError(val name: String, val old: Boolean)
+
+/** The broken lists in the core's status (filter_errors). */
+fun filterErrors(status: JSONObject?): List<FilterError> {
+    val a = status?.optJSONArray("filter_errors") ?: return emptyList()
+    return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { FilterError(it.optString("name"), it.optBoolean("old")) }
+}
+
+@Composable
+fun FilterErrorNote(e: FilterError) {
+    val name = if (e.name == "allow") T("Never block") else e.name // the core's name for the user's allowlist
+    Text(
+        if (e.old) T("List {name} cannot be read. Its names from before still apply.", "name" to name)
+        else T("List {name} cannot be read and is skipped. The other lists apply.", "name" to name),
+        color = LocalShunt.current.warn, fontSize = 13.sp,
+    )
+}
+
 /**
  * The Pro parts of the Filter tab: own lists by address, the last blocked names (each can be
  * allowed with one tap) and the names that are never blocked.

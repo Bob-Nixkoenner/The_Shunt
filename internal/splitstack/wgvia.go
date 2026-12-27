@@ -3,12 +3,13 @@ package splitstack
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"sync"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"golang.zx2c4.com/wireguard/conn"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 )
 
@@ -51,6 +52,9 @@ func (b *tunnelBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 		}
 		fns = append(fns, func(bufs [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
 			n, a, err := c.ReadFrom(bufs[0])
+			if err == io.EOF { // closed; with another error than this one wireguard-go tries on for 3 s
+				return 0, net.ErrClosed
+			}
 			if err != nil {
 				return 0, err
 			}

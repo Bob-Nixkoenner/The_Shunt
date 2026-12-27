@@ -959,6 +959,7 @@ private fun FilterScreen(settings: Settings, update: (Settings) -> Unit, status:
         Section("DNS filter") {
             Hint("Names on these lists get no answer (NXDOMAIN). Per app: Apps → filter. Tap a list's name to see its source.")
             status?.let { Hint(T("{n} names blocked since the VPN started", "n" to it.optLong("dns_blocked"))) }
+            filterErrors(status).forEach { FilterErrorNote(it) }
             val on = Blocklists.ALL.keys.count { it in settings.filterLists }
             Hint(T("{on} of {total} lists on. Big lists (marked) use a lot of mobile data and memory – prefer Wi-Fi.", "on" to on, "total" to Blocklists.ALL.size))
         }

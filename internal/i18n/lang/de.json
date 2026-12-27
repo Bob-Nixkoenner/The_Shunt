@@ -1463,6 +1463,8 @@
   "{n} multi-hop tunnels": "{n} Multi-Hop-Tunnel",
   "{n} names": "{n} Namen",
   "{n} names blocked since the VPN started": "{n} Namen blockiert, seit das VPN gestartet wurde",
+  "List {name} cannot be read and is skipped. The other lists apply.": "Die Liste {name} ist nicht lesbar und wird übersprungen. Die anderen Listen gelten.",
+  "List {name} cannot be read. Its names from before still apply.": "Die Liste {name} ist nicht lesbar. Ihre bisherigen Namen gelten weiter.",
   "{n} own DNS server": "{n} eigener DNS-Server",
   "{n} own DNS servers": "{n} eigene DNS-Server",
   "{n} port can be reached from the network you are connected to. Incoming protection is off ([inbound] enabled = true).": "{n} Port ist aus dem Netz erreichbar, mit dem du verbunden bist. Der Schutz vor eingehenden Verbindungen ist aus ([inbound] enabled = true).",

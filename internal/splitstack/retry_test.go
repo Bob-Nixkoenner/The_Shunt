@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/miekg/dns"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // offlineNet is the direct route of a device that can be offline: while it

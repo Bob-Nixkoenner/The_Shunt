@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"golang.zx2c4.com/wireguard/tun/netstack"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 )
 
 // hostIP is an address of this machine that the engine can dial directly

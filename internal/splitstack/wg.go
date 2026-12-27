@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/Bob-Nixkoenner/the_shunt/internal/health"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/ovpndroid"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/wgconf"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
-	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
 // wgTunnel is one tunnel with its own userspace netstack: WireGuard
@@ -63,7 +63,8 @@ type wgTunnel struct {
 	torType bool
 	tor     *torTunnel
 
-	stopInbound func() // closes the inbound listeners (inbound.go)
+	stopInbound func()        // closes the inbound listeners (inbound.go)
+	inboundNet  *netstack.Net // OpenVPN: the network they are in
 }
 
 func (t *wgTunnel) isOVPN() bool { return t.ovpnConf.Type == typeOpenVPN }
@@ -294,6 +295,9 @@ func resolveEndpoint(ctx context.Context, ep string, r *net.Resolver) (netip.Add
 }
 
 func (t *wgTunnel) close() {
+	if ot := t.ovpnTunnel(); ot != nil {
+		ot.Close() // first: until it ended it may open inbound listeners
+	}
 	if t.stopInbound != nil {
 		t.stopInbound()
 	}
@@ -302,9 +306,6 @@ func (t *wgTunnel) close() {
 	}
 	if t.ts != nil {
 		t.ts.close()
-	}
-	if ot := t.ovpnTunnel(); ot != nil {
-		ot.Close()
 	}
 	if t.via != nil {
 		t.via.Close()

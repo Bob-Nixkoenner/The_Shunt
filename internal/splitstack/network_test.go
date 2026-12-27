@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"golang.zx2c4.com/wireguard/tun/netstack"
+	"github.com/Bob-Nixkoenner/the_shunt/internal/netstack"
 )
 
 // A profile with gateway_mac matches only with that router (any case); one
