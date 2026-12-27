@@ -95,9 +95,13 @@ object Panic {
 
     /** At process start, before any service, tile or widget runs. */
     fun init(ctx: Context) {
-        _on.value = runCatching { prefs(ctx).getBoolean(KEY_ON, false) }.getOrDefault(false)
+        _on.value = stored(ctx)
         refresh()
     }
+
+    /** The stored switch, read anew when another process changed it: [GuardService] has no [on]. */
+    @Suppress("DEPRECATION")
+    fun stored(ctx: Context) = runCatching { ctx.getSharedPreferences(PREFS, Context.MODE_MULTI_PROCESS).getBoolean(KEY_ON, false) }.getOrDefault(false)
 
     /** Keeps [state] and the widget up to date while the process lives. */
     fun watch(ctx: Context, scope: CoroutineScope) {

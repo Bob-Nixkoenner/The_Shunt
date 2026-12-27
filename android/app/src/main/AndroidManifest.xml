@@ -139,7 +139,14 @@
                 android:value="true" />
         </service>
 
-        <!-- restarts the VPN after the process died, see Watchdog.kt -->
+        <!-- small second process: keeps the TUN up when the VPN's process dies and starts it again, see Guard.kt -->
+        <service
+            android:name=".GuardService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted"
+            android:process=":guard" />
+
+        <!-- second line behind the guard, see Watchdog.kt -->
         <service
             android:name=".WatchdogJob"
             android:exported="false"

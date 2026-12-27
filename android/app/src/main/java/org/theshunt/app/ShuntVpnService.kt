@@ -15,7 +15,9 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -24,9 +26,12 @@ import kotlinx.coroutines.flow.StateFlow
 import org.theshunt.mobile.Engine
 import org.theshunt.mobile.Mobile
 import org.theshunt.mobile.Platform
+import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /** What the UI shows: running or not, last error. */
 object VpnState {
@@ -101,6 +106,10 @@ class ShuntVpnService : VpnService() {
             stopSelf(startId) // not if a newer start came in meanwhile
             return START_NOT_STICKY
         }
+        // not the user but Android (null) or our guard brings the VPN back
+        val again = intent == null || intent.action == ACTION_AGAIN
+        // the guard asks until it has our TUN: a start that is at work already is enough
+        if (intent?.action == ACTION_AGAIN && (VpnState.engine != null || VpnState.blocked.value || starts.get() > 0)) return START_STICKY
         // a foreground service with a status notification: Android does not
         // stop it to save memory, and the user sees that the VPN runs
         VpnState.startRequested = true
@@ -108,20 +117,35 @@ class ShuntVpnService : VpnService() {
         // null intent: restarted by the system or always-on VPN. On the
         // worker: endpoint lookups and list downloads take a moment, and
         // start/stop must not overlap.
-        worker.execute { startEngine() }
+        starts.incrementAndGet()
+        val guard = intent?.extras?.getBinder(EXTRA_GUARD)
+        worker.execute { try { startEngine(again, guard) } finally { starts.decrementAndGet() } }
         return START_STICKY
     }
 
     /**
-     * Starts the VPN, or restarts it with the settings of now. On a restart the new TUN is
-     * established while the old one is still up: Android then swaps them in one step, and no
-     * app gets out in between. Only after that the old engine stops and its TUN closes, and
-     * the new engine starts last: two engines at once would share ports, sockets, the
-     * openvpn/tor processes and the work folder. Until it reads the new TUN, packets wait
-     * there (or are dropped and sent again by the apps).
+     * Starts the VPN, or restarts it with the settings of now. A restart keeps the TUN (its own
+     * settings never change), and so does a start after a crash, with the copy of the [guard]
+     * (its binder). A new one established while the old one is up is nearly as good, but not
+     * quite: Android takes the old one out of the network a few ms before it sets the routes of
+     * the new one, and what an app sends in between goes out directly (Android 15: in 4 of 10 restarts).
+     *
+     * The old engine stops before the new one starts: two at once would share ports, sockets,
+     * the openvpn/tor processes and the work folder. Until the new one reads the TUN, packets
+     * wait there (or are dropped and sent again by the apps).
+     *
+     * [again]: the process died and the VPN comes back by itself. After several crashes in a row
+     * the core stays off and the TUN blocks, until the user tries again.
      */
-    private fun startEngine() {
+    private fun startEngine(again: Boolean, guard: IBinder?) {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val crashed = again && firstStart && Crashes.tooMany(this)
+        if (!again || !firstStart) Crashes.reset(this)
+        firstStart = false
+        if (crashed) {
+            runCatching { use(present(cm, guard) ?: establish(cm)) }
+            return startFailed(IllegalStateException(T("The Shunt crashed several times in a row and is no longer started by itself.")))
+        }
         val pfd: ParcelFileDescriptor
         val settings: Settings
         val conf: String
@@ -133,17 +157,18 @@ class ShuntVpnService : VpnService() {
                 Log.w(TAG, "locked tunnels (keys not readable on this phone), their routes block: ${l.joinToString { it.name }}")
             }
             conf = settings.coreJson(this)
-            pfd = establish(cm)
+            pfd = present(cm, guard) ?: establish(cm)
         } catch (e: Exception) {
             // Android keeps the old TUN when establish() fails, and so do we. Without one (settings
             // not readable on the first start) try to get one, to block with it
-            if (tun == null) tun = runCatching { establish(cm) }.getOrNull()
+            if (tun == null) runCatching { use(present(cm, guard) ?: establish(cm)) }
             return startFailed(e)
         }
         val old = tun
-        tun = pfd
+        if (pfd !== old) use(pfd)
         closeEngine()
-        runCatching { old?.close() }
+        if (pfd !== old) runCatching { old?.close() }
+        fresh = false
         try {
             runCatching { Mobile.setTimezone(java.util.TimeZone.getDefault().id) } // log times in local time
             // panic: the core blocks from its first packet on; until it runs, nobody reads the TUN
@@ -174,6 +199,26 @@ class ShuntVpnService : VpnService() {
             closeEngine()
             startFailed(e)
         }
+    }
+
+    /** The TUN that is up already, null if none is: this process' own, or after a crash the copy of the [guard]. */
+    private fun present(cm: ConnectivityManager, guard: IBinder?): ParcelFileDescriptor? {
+        // a failed engine may still read it
+        if (tun != null && VpnState.engine == null && !fresh) return null
+        val t = tun ?: guard?.let { Guard.take(it) } ?: return null
+        if (tunUp(t) != true) {
+            if (t !== tun) t.close()
+            return null
+        }
+        cm.activeNetwork?.let { setUnderlyingNetworks(arrayOf(it)) }
+        return t
+    }
+
+    /** The TUN from now on; the guard gets a copy, which keeps it up when this process dies. */
+    private fun use(pfd: ParcelFileDescriptor) {
+        tun = pfd
+        fresh = true
+        Guard.hold(this, pfd)
     }
 
     /** The TUN for all apps. Throws when Android gives none. */
@@ -368,6 +413,7 @@ class ShuntVpnService : VpnService() {
      */
     private fun stopForGood() {
         Watchdog.setWanted(this, false)
+        Guard.release(this) // now, not only behind a start at work: a crash from here on must not bring the VPN back
         VpnState.startRequested = false
         worker.execute {
             stopEngine()
@@ -398,6 +444,7 @@ class ShuntVpnService : VpnService() {
     private fun stopEngine() {
         closeEngine()
         VpnState.service = null
+        Guard.release(this) // first: its copy would keep the TUN up
         tun?.close()
         tun = null
         VpnState.running.value = false
@@ -453,9 +500,30 @@ class ShuntVpnService : VpnService() {
         // One VPN per process, whichever service instance started it; only
         // touched on the worker.
         private var tun: ParcelFileDescriptor? = null
+        /** No engine was started on [tun] yet. */
+        private var fresh = false
         private var netCallback: ConnectivityManager.NetworkCallback? = null
+        /** Starts that wait or are at work on the worker. */
+        private val starts = AtomicInteger()
+        /** No start in this process yet; only touched on the worker. */
+        private var firstStart = true
+
+        /**
+         * Whether Android still has our [tun] up (null: unknown). It takes it down when another VPN
+         * app takes over or the user disconnects in Android's dialog. Not looked up by its address:
+         * The Shunt in the work profile has the same.
+         */
+        fun tunUp(tun: ParcelFileDescriptor): Boolean? = try {
+            GuardLogic.tunName(File("/proc/self/fdinfo/${tun.fd}").readText())?.let { NetworkInterface.getByName(it)?.isUp == true }
+        } catch (e: Exception) {
+            Log.w(TAG, "TUN state unknown", e)
+            null
+        }
+
         const val ACTION_STOP = "org.theshunt.app.STOP"
-        private const val CHANNEL = "status"
+        private const val ACTION_AGAIN = "org.theshunt.app.AGAIN"
+        private const val EXTRA_GUARD = "guard"
+        const val CHANNEL = "status"
         const val NOTIFY_ID = 1
         const val NOTIFY_REFRESH_MS = 10 * 60_000L
 
@@ -469,6 +537,17 @@ class ShuntVpnService : VpnService() {
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, ShuntVpnService::class.java))
             VpnState.startRequested = true // already now: a second start meanwhile (panic, watchdog) is not needed
+        }
+
+        /**
+         * After the process died: like [start], but it counts as a crash and does nothing when the
+         * VPN is there already. The guard's process calls it with its [guard] binder, over which
+         * the new process gets the TUN.
+         */
+        fun startAgain(ctx: Context, guard: IBinder? = null) {
+            val i = Intent(ctx, ShuntVpnService::class.java).setAction(ACTION_AGAIN)
+            if (guard != null) i.putExtras(Bundle().apply { putBinder(EXTRA_GUARD, guard) })
+            ctx.startForegroundService(i)
         }
         fun stop(ctx: Context) = ctx.startService(Intent(ctx, ShuntVpnService::class.java).setAction(ACTION_STOP))
 
