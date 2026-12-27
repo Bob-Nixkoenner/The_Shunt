@@ -175,6 +175,15 @@ route = "link:wifi"
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(js, "disguise") {
+		t.Fatalf("disguise is off: %s", js)
+	}
+	ov := c.Tunnels["ov"]
+	ov.Driver, ov.Disguise = "auto", true
+	c.Tunnels["ov"] = ov
+	if js2, _, err := Translate(c, func(string) ([]byte, error) { return []byte("x"), nil }); err != nil || !strings.Contains(js2, `"disguise":true`) || fingerprint(js2) == fingerprint(js) {
+		t.Fatalf("disguise does not reach the engine or needs no restart: %v %s", err, js2)
+	}
 	if !strings.Contains(js, `"default":"block"`) {
 		t.Fatalf("disabled tunnel must block: %s", js)
 	}

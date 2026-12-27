@@ -29,7 +29,11 @@ data class Tunnel(
      * was stored, kept unchanged on every save. conf is empty then; see [locked].
      */
     val sealed: String = "",
+    /** WireGuard: filler packets before each handshake (core: internal/disguise). */
+    val disguise: Boolean = false,
 ) {
+    val isWireGuard get() = type == WIREGUARD
+
     /** The tunnel's keys cannot be read here: the core never gets it, its routes block. */
     val locked get() = sealed.isNotEmpty()
 
@@ -39,6 +43,7 @@ data class Tunnel(
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("conf", conf).put("via", via).apply {
         if (inbound.isNotEmpty()) put("inbound", JSONArray(inbound))
+        if (disguise && isWireGuard) put("disguise", true)
         if (isOpenVPN) put("type", OPENVPN).put("user", user).put("pass", pass)
         if (isTor) put("type", TOR)
     }
@@ -49,6 +54,7 @@ data class Tunnel(
     /** As stored in settings.json: everything but [secretJson] in clear, that one sealed. */
     fun toStoreJson(v: Vault): JSONObject = JSONObject().put("name", name).put("via", via).apply {
         if (inbound.isNotEmpty()) put("inbound", JSONArray(inbound))
+        if (disguise) put("disguise", true)
         if (isOpenVPN) put("type", OPENVPN)
         if (isTor) put("type", TOR)
         put("secret", if (locked) sealed else v.seal(secretJson()))
@@ -73,7 +79,8 @@ data class Tunnel(
          */
         fun fromStoreJson(t: JSONObject, v: Vault?): Tunnel {
             val base = Tunnel(t.getString("name"), "", t.optString("type", WIREGUARD), via = t.optString("via"),
-                inbound = t.optJSONArray("inbound")?.let { a -> (0 until a.length()).map { i -> a.getString(i) } } ?: emptyList())
+                inbound = t.optJSONArray("inbound")?.let { a -> (0 until a.length()).map { i -> a.getString(i) } } ?: emptyList(),
+                disguise = t.optBoolean("disguise"))
             val secret = t.optString("secret")
             if (secret.isEmpty()) return base.copy(conf = t.getString("conf"), user = t.optString("user"), pass = t.optString("pass"))
             val o = v?.open(secret)?.let { runCatching { JSONObject(it) }.getOrNull() }

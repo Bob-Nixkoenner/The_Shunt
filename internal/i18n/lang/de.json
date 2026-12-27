@@ -1,6 +1,11 @@
 {
  "name": "Deutsch",
  "strings": {
+  "Disguise the WireGuard start (experimental)": "WireGuard-Start tarnen (experimentell)",
+  "Sends filler packets before connecting. Works with normal WireGuard servers. Does not help if the network blocks UDP or the port.": "Schickt vor dem Verbinden Füllpakete. Funktioniert mit normalen WireGuard-Servern. Hilft nicht, wenn das Netz UDP oder den Port sperrt.",
+  "Uses WireGuard without the kernel, can be slower.": "Nutzt WireGuard ohne den Kernel, das kann langsamer sein.",
+  "This file needs an AmneziaWG server ({keys}). The Shunt cannot do that yet.": "Diese Datei braucht einen AmneziaWG-Server ({keys}). Das kann The Shunt noch nicht.",
+  "Tunnel “{tunnel}”: the server does not answer although the network works. This network possibly blocks WireGuard or UDP (or the server is off). What can help: port 443/udp at the server, OpenVPN over TCP, or Tor.": "Tunnel „{tunnel}“: Der Server antwortet nicht, obwohl das Netz funktioniert. Dieses Netz sperrt möglicherweise WireGuard oder UDP (oder der Server ist aus). Was helfen kann: Port 443/udp am Server, OpenVPN über TCP oder Tor.",
   "PANIC then also locks the screen. The Shunt gets this one right only: it cannot erase the phone or change its PIN.": "PANIK sperrt dann auch den Bildschirm. The Shunt bekommt nur dieses eine Recht: Die App kann das Handy nicht löschen und die PIN nicht ändern.",
   "Also lock the screen": "Auch den Bildschirm sperren",
   "On PANIC the screen locks, and Android then asks for the PIN, pattern or password instead of the fingerprint.": "Bei PANIK sperrt sich der Bildschirm, und Android fragt danach nach PIN, Muster oder Passwort statt nach dem Fingerabdruck.",

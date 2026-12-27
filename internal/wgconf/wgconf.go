@@ -45,6 +45,10 @@ type Config struct {
 	Peers      []Peer
 	// Ignored lists keys that were present but deliberately not applied.
 	Ignored []string
+	// Amnezia: filler packets of an AmneziaWG file (amnezia.go), nil = none.
+	Amnezia *Amnezia
+
+	awg amneziaState
 }
 
 // Peer is one [Peer] section.
@@ -136,6 +140,9 @@ func Parse(r io.Reader) (*Config, error) {
 	if err := sc.Err(); err != nil {
 		return nil, err
 	}
+	if err := c.awg.finish(c); err != nil {
+		return nil, err
+	}
 	return c, c.validate()
 }
 
@@ -165,7 +172,14 @@ func (c *Config) setInterface(k, v string) error {
 	case "table", "fwmark", "preup", "postup", "predown", "postdown", "saveconfig":
 		c.Ignored = append(c.Ignored, k)
 	default:
-		return fmt.Errorf("unknown key")
+		ok, ignored, aerr := c.awg.set(k, v)
+		if !ok {
+			return fmt.Errorf("unknown key")
+		}
+		if ignored {
+			c.Ignored = append(c.Ignored, k)
+		}
+		return aerr
 	}
 	return err
 }
@@ -191,7 +205,12 @@ func (p *Peer) set(k, v string) error {
 		if v == "off" {
 			return nil
 		}
+		if lo, _, rerr := amneziaRange(v); rerr == nil && strings.Contains(v, "-") {
+			p.PersistentKeepalive = int(min(lo, 65535)) // AmneziaWG 3: "22-30"
+			return nil
+		}
 		p.PersistentKeepalive, err = strconv.Atoi(v)
+	case "advancedsecurity": // AmneziaWG's kernel module, says nothing we need
 	default:
 		return fmt.Errorf("unknown key")
 	}

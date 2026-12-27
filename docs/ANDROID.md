@@ -113,6 +113,27 @@ Manche Apps fragen fest eingebaute Server (8.8.8.8) statt `10.111.0.53` und komm
 - **UIDs:** Teilen sich Apps eine UID, gilt die strengste Wahl. Apps im Arbeitsprofil haben eigene UIDs und werden in der Shunt-App des Arbeitsprofils eingestellt. Unbekannter Besitzer: die Wahl für alle.
 - **Noch zu messen (Emulator):** ob Androids gemeinsamer DNS-Zwischenspeicher einer App mit `block` Namen liefert, die eine andere App gerade aufgelöst hat (dann sieht unser Kern die Anfrage nie).
 
+## WireGuard-Start tarnen (experimentell)
+
+Schalter je WireGuard-Tunnel (ab Pro; in Simple sichtbar, solange er an ist), Standard aus. Im Kern:
+`"disguise": true` am Tunnel (`internal/disguise`). Vor jedem Handshake-Start gehen Füllpakete durch
+denselben Socket: ein STUN-Paket (20 Byte) und 6 Zufallspakete mit 10 bis 50 Byte, oder die Werte
+`Jc`/`Jmin`/`Jmax`/`I1`-`I5` der Datei. Ein normaler WireGuard-Server verwirft sie.
+
+- Kein Füllpaket bei Keepalives und Daten. Ohne Antwort gilt der Takt von wireguard-go: ein Versuch
+  in 5 s, nach 90 s Pause bis zum nächsten Bedarf. Höchstens 16 Zufallspakete je Versuch.
+- Kein Füllpaket ist größer als die Datenpakete des Tunnels (MTU + 32), Zufallspakete höchstens 1232 Byte.
+  Zu große `I`-Pakete fallen weg (Zeile im Log, ohne Inhalt).
+- Hilft nicht, wenn das Netz UDP oder den Port sperrt oder jedes Paket prüft. Die Antwort des Servers
+  (92 Byte, beginnt mit `02 00 00 00`) bleibt erkennbar. **Gegen echte Filter ist nichts getestet.**
+- Dateien, die einen AmneziaWG-Server brauchen (`S1`-`S4`, geänderte `H1`-`H4`, `HeaderProtectionKey`,
+  `RandomTrailers`), lehnt der Import ab.
+
+Hört ein WireGuard-Tunnel eine Minute lang nichts, während der DNS-Server der Direkt-Route antwortet,
+zeigt seine Karte einen Hinweis: Das Netz sperrt möglicherweise WireGuard oder UDP
+(`health.maybe_blocked`). Dafür fragt der Kern den Direkt-DNS, höchstens einmal je Prüfrunde und nie
+bei PANIK. Der Hinweis bleibt aus, wenn ein anderer WireGuard-Tunnel durchkommt.
+
 ## Offen / nächste Schritte
 
 - Test auf einem echten Handy (eigene WireGuard-Peers nötig, nicht die des Laptops).

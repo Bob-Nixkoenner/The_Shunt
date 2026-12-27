@@ -179,6 +179,17 @@ asks to allow installs from your browser or file manager; the release APK is sig
   only over Wi-Fi). DNS: the DNS server that connection got, or your `dns.direct`
 - **Local network past the tunnel** per tunnel (`allow_lan = true`): printer, NAS and
   router stay reachable for tunnelled apps; only directly attached private networks
+- **Disguise the WireGuard start** per tunnel (`disguise = true`, experimental, off by
+  default): sends filler packets before each handshake, as AmneziaWG clients do towards normal
+  WireGuard servers. Works with normal servers and needs nothing there. It does not help if the
+  network blocks UDP or the port, or looks at every packet; **not tested against real filters**. The
+  values are 6 random packets of 10 to 50 bytes after one STUN packet, or `Jc`, `Jmin`, `Jmax`
+  and `I1` to `I5` of an AmneziaWG file. Files that need an AmneziaWG server (`S1`-`S4`, changed
+  `H1`-`H4`, header protection, random trailers) are refused. On Linux such a tunnel runs in
+  wireguard-go instead of the kernel and can be slower
+- **Hint when a network may block WireGuard**: a tunnel that tries for a minute without an
+  answer while the direct DNS server answers says so, with what can help (port 443/udp at
+  the server, OpenVPN over TCP, Tor). A server that is off looks the same from here
 - **Panic hotkey**: bind `shunt panic on` to a key in your desktop's keyboard settings
   (COSMIC/GNOME: Settings → Keyboard → Custom Shortcuts)
 - **App firewall**: programs without a rule are held when they first go online and you

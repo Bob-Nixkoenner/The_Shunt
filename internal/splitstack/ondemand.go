@@ -71,8 +71,8 @@ func onDemandEligible(t tunnelConf, all []tunnelConf) bool {
 }
 
 // dormantTunnel is the stand-in of a sleeping tunnel.
-func dormantTunnel(name, conf string) *wgTunnel {
-	return &wgTunnel{name: name, lazy: true, dormant: true, lazyConf: conf}
+func dormantTunnel(name, conf string, disguise bool) *wgTunnel {
+	return &wgTunnel{name: name, lazy: true, dormant: true, lazyConf: conf, disguise: disguise}
 }
 
 // use notes that something wanted the tunnel just now (dial).
@@ -88,12 +88,12 @@ func (e *Engine) wake(name string) *wgTunnel {
 	if t == nil || !t.dormant {
 		return t
 	}
-	wt, err := newWGTunnel(context.Background(), name, t.lazyConf, e.resolver(), e.o.NewBind(), e.o.BindUp, e.mtu)
+	wt, err := newWGTunnel(context.Background(), name, t.lazyConf, e.resolver(), e.o.NewBind(), e.o.BindUp, e.mtu, e.disguise(name, t.disguise))
 	if err != nil {
 		e.logf("tunnel %s: waking up failed: %v", name, err)
 		return nil
 	}
-	wt.lazy, wt.lazyConf = true, t.lazyConf
+	wt.lazy, wt.lazyConf, wt.disguise = true, t.lazyConf, t.disguise
 	wt.use()
 	if !e.swapTunnel(t, wt) {
 		return nil // stopped meanwhile
@@ -150,7 +150,7 @@ func (e *Engine) sleepIdle(now time.Time) {
 		}
 		st := t.status() // the last bytes, before the counters are gone
 		e.book.Observe(t.name, st.RX, st.TX, now)
-		e.setTunnel(t.name, dormantTunnel(t.name, t.lazyConf))
+		e.setTunnel(t.name, dormantTunnel(t.name, t.lazyConf, t.disguise))
 		t.close()
 		e.logf("tunnel %s: asleep (unused for %s)", t.name, idleAfter)
 	}

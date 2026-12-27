@@ -64,7 +64,7 @@ func TestNetworkChangedWhileTunnelsSwap(t *testing.T) {
 		for range 50 {
 			e.wake("a")
 			for j := range 200 {
-				e.setTunnel(fmt.Sprint("x", j), dormantTunnel("x", ""))
+				e.setTunnel(fmt.Sprint("x", j), dormantTunnel("x", "", false))
 			}
 		}
 	}()

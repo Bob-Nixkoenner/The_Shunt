@@ -65,6 +65,8 @@ type tunnelConf struct {
 	// these source addresses ("" list = every address in the tunnel).
 	Inbound     []string `json:"inbound,omitempty"`
 	InboundFrom []string `json:"inbound_from,omitempty"`
+	// Disguise (WireGuard): filler packets before each handshake (disguise.go).
+	Disguise bool `json:"disguise,omitempty"`
 }
 
 type blocklistConf struct {
@@ -385,7 +387,7 @@ func New(o Options, configJSON string) (*Engine, error) {
 		maySleep := len(t.Inbound) == 0 && onDemandEligible(t, c.Tunnels)
 		if c.OnDemand && maySleep {
 			if _, err := parseWG(t.Conf); err == nil { // a broken file is shown as an error now, not at the first use
-				e.setTunnel(t.Name, dormantTunnel(t.Name, t.Conf))
+				e.setTunnel(t.Name, dormantTunnel(t.Name, t.Conf, t.Disguise))
 				continue
 			}
 		}

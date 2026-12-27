@@ -42,9 +42,9 @@ func (e *Engine) startTunnel(ctx context.Context, t tunnelConf, maySleep bool) (
 	case t.Via != "":
 		wt, err = e.newWGVia(ctx, t, e.mtu)
 	default:
-		wt, err = newWGTunnel(ctx, t.Name, t.Conf, e.resolver(), e.o.NewBind(), e.o.BindUp, e.mtu)
+		wt, err = newWGTunnel(ctx, t.Name, t.Conf, e.resolver(), e.o.NewBind(), e.o.BindUp, e.mtu, e.disguise(t.Name, t.Disguise))
 		if wt != nil && maySleep {
-			wt.lazy, wt.lazyConf = true, t.Conf
+			wt.lazy, wt.lazyConf, wt.disguise = true, t.Conf, t.Disguise
 			wt.use()
 		}
 	}

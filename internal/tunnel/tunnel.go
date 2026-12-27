@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -18,6 +19,7 @@ import (
 	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
+	"github.com/Bob-Nixkoenner/the_shunt/internal/disguise"
 	"github.com/Bob-Nixkoenner/the_shunt/internal/wgconf"
 )
 
@@ -31,7 +33,13 @@ type Spec struct {
 	Driver string // auto | kernel | userspace
 	Conf   *wgconf.Config
 	Mark   uint32 // firewall mark for the encrypted UDP socket
+	// Disguise sends filler packets before each handshake (internal/disguise).
+	// Only wireguard-go can do that, so the kernel driver is not used.
+	Disguise bool
 }
+
+// userspaceOnly: the kernel module is no choice for this tunnel.
+func (s Spec) userspaceOnly() bool { return s.Driver == "userspace" || s.Disguise }
 
 // Device is a running tunnel of any kind (WireGuard or OpenVPN).
 type Device interface {
@@ -66,11 +74,11 @@ func Up(s Spec, log *slog.Logger) (*Tunnel, error) {
 	}
 	t := &Tunnel{Spec: s, endpoints: map[wgtypes.Key]string{}}
 	var err error
-	switch s.Driver {
-	case "kernel":
-		err = t.upKernel(mtu)
-	case "userspace":
+	switch {
+	case s.userspaceOnly():
 		err = t.upUserspace(mtu, log)
+	case s.Driver == "kernel":
+		err = t.upKernel(mtu)
 	default:
 		if err = t.upKernel(mtu); err != nil {
 			log.Info("kernel wireguard unavailable, using wireguard-go", "tunnel", s.Name, "err", err)
@@ -110,10 +118,24 @@ func (t *Tunnel) upUserspace(mtu int, log *slog.Logger) error {
 			log.Error(fmt.Sprintf(f, a...), "tunnel", t.Spec.Name)
 		},
 	}
-	t.dev = device.NewDevice(tdev, conn.NewDefaultBind(), logger)
+	t.dev = device.NewDevice(tdev, t.Spec.bind(conn.NewDefaultBind(), mtu, log), logger)
 	t.Driver = "userspace"
 	t.ctl = userspaceControl{dev: t.dev}
 	return nil
+}
+
+// bind is the socket layer of the userspace driver: b itself, or b with the
+// disguise around it. Marks set on the result reach b, so the filler leaves
+// through the marked socket like the rest.
+func (s Spec) bind(b conn.Bind, mtu int, log *slog.Logger) conn.Bind {
+	if !s.Disguise {
+		return b
+	}
+	p, notes := disguise.For(s.Conf, mtu)
+	if len(notes) > 0 {
+		log.Info("disguise", "tunnel", s.Name, "changed", strings.Join(notes, "; "))
+	}
+	return disguise.Wrap(b, p)
 }
 
 func (t *Tunnel) configure() error {

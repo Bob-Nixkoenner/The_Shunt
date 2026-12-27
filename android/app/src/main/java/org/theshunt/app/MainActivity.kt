@@ -454,6 +454,8 @@ private fun TunnelCard(t: JSONObject, st: JSONObject, history: History? = null, 
         else {
             val hs = t.optLong("handshake")
             if (t.optString("type") != "tor") KV("handshake", if (hs == 0L) T("never") else T("{n}s ago", "n" to (st.optLong("time") - hs)))
+            // the text of api.WireGuardBlocked (desktop)
+            if (h?.optBoolean("maybe_blocked") == true) Hint(T("Tunnel “{tunnel}”: the server does not answer although the network works. This network possibly blocks WireGuard or UDP (or the server is off). What can help: port 443/udp at the server, OpenVPN over TCP, or Tor.", "tunnel" to t.getString("name")))
             val ms = h?.optLong("latency_ms") ?: 0
             val loss = ((h?.optDouble("loss") ?: 0.0) * 100).toInt()
             if (ms > 0) KV("latency", "$ms ms" + if (loss > 0) T(" · {n} % lost", "n" to loss) else "")
@@ -565,6 +567,11 @@ private fun LeakRow(r: JSONObject) {
     }
 }
 
+/** The one file error of the core a user can act on, translated; the others stay English. */
+private fun fileError(s: String?): String? =
+    Regex("""This file needs an AmneziaWG server \((.*)\)\. The Shunt cannot do that yet\.""").find(s ?: "")
+        ?.let { T("This file needs an AmneziaWG server ({keys}). The Shunt cannot do that yet.", "keys" to it.groupValues[1]) } ?: s
+
 @Composable
 private fun TunnelsScreen(settings: Settings, update: (Settings) -> Unit, say: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -599,7 +606,7 @@ private fun TunnelsScreen(settings: Settings, update: (Settings) -> Unit, say: (
                 else save(t, if (removed > 0) T(" {n} unsafe lines (scripts etc.) were removed.", "n" to removed) else "")
             }
         } catch (e: Exception) {
-            say(T("Not a usable {type} config: {error}", "type" to (if (wg) "WireGuard" else "OpenVPN"), "error" to e.message))
+            say(T("Not a usable {type} config: {error}", "type" to (if (wg) "WireGuard" else "OpenVPN"), "error" to fileError(e.message)))
         }
     }
     val scope = rememberCoroutineScope()
@@ -685,6 +692,15 @@ private fun TunnelsScreen(settings: Settings, update: (Settings) -> Unit, say: (
                             KV("endpoint", list("endpoints"), mono = true)
                             list("dns").takeIf { d -> d.isNotEmpty() }?.let { d -> KV("DNS", d, mono = true) }
                         }
+                        if (t.isWireGuard && !t.locked && (t.disguise || settings.shows("tunnel.disguise"))) SwitchRow(
+                            "Disguise the WireGuard start (experimental)", t.disguise,
+                            { on ->
+                                update(settings.copy(tunnels = settings.tunnels.map { if (it.name == t.name) it.copy(disguise = on) else it }))
+                                say(T("Saved. Restart the VPN to use it."))
+                            },
+                            desc = "Sends filler packets before connecting. Works with normal WireGuard servers. Does not help if the network blocks UDP or the port.",
+                            bold = false,
+                        )
                         // multi-hop: the tunnel reaches its server through a WireGuard tunnel
                         // (one that goes direct itself and does not run through this one)
                         val carriers = settings.tunnels.filter { !it.isOpenVPN && !it.isTor && it.name != t.name && it.via.isEmpty() }

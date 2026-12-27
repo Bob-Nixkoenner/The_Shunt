@@ -44,6 +44,7 @@ type wgTunnel struct {
 	lazy     bool
 	dormant  bool
 	lazyConf string
+	disguise bool         // tunnelConf.Disguise, for waking it
 	lastUse  atomic.Int64 // unix nanos of the last connection wanted
 
 	// OpenVPN
@@ -182,7 +183,7 @@ func (e *Engine) resolver() *net.Resolver {
 	}}
 }
 
-func newWGTunnel(ctx context.Context, name, conf string, r *net.Resolver, bind conn.Bind, bindUp func(conn.Bind) error, mtu int) (*wgTunnel, error) {
+func newWGTunnel(ctx context.Context, name, conf string, r *net.Resolver, bind conn.Bind, bindUp func(conn.Bind) error, mtu int, wrap wrapBind) (*wgTunnel, error) {
 	c, err := parseWG(conf)
 	if err != nil {
 		return nil, err
@@ -215,6 +216,9 @@ func newWGTunnel(ctx context.Context, name, conf string, r *net.Resolver, bind c
 	tdev, tnet, err := netstack.CreateNetTUN(addrs, []netip.Addr{t.dns}, mtu)
 	if err != nil {
 		return nil, err
+	}
+	if wrap != nil {
+		bind = wrap(bind, c, mtu)
 	}
 	logger := &device.Logger{Verbosef: device.DiscardLogf, Errorf: device.DiscardLogf}
 	dev := device.NewDevice(tdev, bind, logger)
@@ -406,6 +410,11 @@ func (e *Engine) healthLoop(ctx context.Context, every time.Duration) {
 						e.book.Observe(t.name, st2.RX, st2.TX, time.Now())
 					}
 				}
+			}
+			if t.dev != nil {
+				pctx, cancel := context.WithTimeout(ctx, min(5*time.Second, every))
+				e.noteNetwork(pctx, t, time.Now())
+				cancel()
 			}
 			if t.mon.ShouldReconnect(time.Now()) {
 				e.logf("tunnel %s: no answers, reconnecting", t.name)

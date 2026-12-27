@@ -90,7 +90,7 @@ func TestSleepWhileFlowsWrite(t *testing.T) {
 func TestStopWhileFlowsWrite(t *testing.T) {
 	for range 10 {
 		outerConf := wgDNSServer(t, 1, "")
-		outer, err := newWGTunnel(t.Context(), "outer", outerConf, nil, conn.NewDefaultBind(), nil, 1280)
+		outer, err := newWGTunnel(t.Context(), "outer", outerConf, nil, conn.NewDefaultBind(), nil, 1280, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
