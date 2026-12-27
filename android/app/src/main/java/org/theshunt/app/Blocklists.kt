@@ -240,7 +240,11 @@ object Blocklists {
         // reading a big list takes a while: count again only when the file changed
         val stamp = f.length() to f.lastModified()
         counted[name]?.let { (s, n) -> if (s == stamp) return n }
-        val n = f.useLines { ls -> ls.count { l -> l.isNotBlank() && !l.trimStart().startsWith("#") && !l.trimStart().startsWith("!") } }
+        val n = try {
+            f.useLines { ls -> ls.count { l -> l.isNotBlank() && !l.trimStart().startsWith("#") && !l.trimStart().startsWith("!") } }
+        } catch (e: java.io.IOException) {
+            return 0 // unreadable: the core names the list in its status, the app must not crash (and the core with it)
+        }
         counted[name] = stamp to n
         return n
     }

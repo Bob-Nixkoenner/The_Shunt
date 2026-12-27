@@ -239,10 +239,12 @@ class PanicReceiver : BroadcastReceiver() {
         } else {
             PanicWidget.armedAt = now
             PanicWidget.update(ctx)
-            val pending = goAsync() // keeps the process until the button is back to normal
+            // no goAsync(): Android delivers the next broadcast only after this one is finished, so
+            // the second tap would come too late. If the process dies before the button is back to
+            // normal, only its picture is old: a tap then counts as the first one
+            val app = ctx.applicationContext
             Handler(Looper.getMainLooper()).postDelayed({
-                if (PanicWidget.armedAt == now) { PanicWidget.armedAt = null; PanicWidget.update(ctx) }
-                pending.finish()
+                if (PanicWidget.armedAt == now) { PanicWidget.armedAt = null; PanicWidget.update(app) }
             }, PanicLogic.ARM_MS)
         }
     }
