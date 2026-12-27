@@ -50,10 +50,12 @@ object Watchdog {
 
     /**
      * Starts the VPN if it should run but does not: wanted, permission still
-     * granted and no engine in this process. Returns whether it started it.
+     * granted and no engine in this process. A start that failed and blocks
+     * ([VpnState.blocked]) is not tried again by itself: the user fixes the cause
+     * first. Returns whether it started it.
      */
     fun restartIfNeeded(ctx: Context, why: String): Boolean {
-        if (VpnState.engine != null || VpnState.startRequested || !wanted(ctx)) return false
+        if (VpnState.engine != null || VpnState.blocked.value || VpnState.startRequested || !wanted(ctx)) return false
         if (VpnService.prepare(ctx) != null) { // permission gone (other VPN app took over)
             setWanted(ctx, false)
             return false
@@ -77,7 +79,7 @@ object Watchdog {
 /** The job behind [Watchdog]: only runs when the process was dead for a minute. */
 class WatchdogJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        if (!Watchdog.restartIfNeeded(this, "job") && VpnState.engine != null) Watchdog.push(this)
+        if (!Watchdog.restartIfNeeded(this, "job") && (VpnState.engine != null || VpnState.blocked.value)) Watchdog.push(this)
         return false
     }
 

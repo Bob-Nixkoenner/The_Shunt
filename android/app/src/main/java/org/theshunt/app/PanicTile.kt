@@ -25,7 +25,7 @@ class PanicTile : TileService() {
                 panic -> Tile.STATE_ACTIVE
                 else -> Tile.STATE_INACTIVE
             }
-            subtitle = if (e == null) T("VPN off") else if (panic) T("everything blocked") else T("off")
+            subtitle = if (e == null && VpnState.blocked.value) T("everything blocked") else if (e == null) T("VPN off") else if (panic) T("everything blocked") else T("off")
             updateTile()
         }
     }
