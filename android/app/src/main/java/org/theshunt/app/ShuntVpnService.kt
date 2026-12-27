@@ -41,7 +41,8 @@ object VpnState {
     /** The kind of the real network now ("wifi", "mobile", "ethernet" or ""), for the defense's network class. */
     @Volatile var link = ""
     /** A start reached the service in this process (it may still be connecting). */
-    @Volatile var startRequested = false
+    val starting = MutableStateFlow(false)
+    var startRequested by starting::value
     /** Android's own kill switch: always-on VPN with "block connections without VPN". */
     val alwaysOn = MutableStateFlow(false)
     val lockdown = MutableStateFlow(false)
@@ -309,17 +310,8 @@ class ShuntVpnService : VpnService() {
         getSystemService(NotificationManager::class.java).notify(NOTIFY_ID, notification(text, if (e == null) 0 else activeTunnels(e), blocked))
     }
 
-    /** Tunnels that work: up and answering, or asleep (on demand, made on first use). */
-    private fun activeTunnels(e: Engine): Int {
-        val ts = runCatching { org.json.JSONObject(e.status()).optJSONArray("tunnels") }.getOrNull() ?: return 0
-        var n = 0
-        for (i in 0 until ts.length()) {
-            val t = ts.getJSONObject(i)
-            val state = t.optJSONObject("health")?.optString("state")
-            if (t.optBoolean("idle") || (t.optBoolean("up") && (state == "ok" || state == "idle"))) n++
-        }
-        return n
-    }
+    private fun activeTunnels(e: Engine): Int =
+        runCatching { VpnTileLogic.workingTunnels(org.json.JSONObject(e.status())) }.getOrDefault(0)
 
     private fun notification(text: String, active: Int = 0, blocked: Boolean = false): Notification {
         val nm = getSystemService(NotificationManager::class.java)

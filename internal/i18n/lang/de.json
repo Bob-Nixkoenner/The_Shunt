@@ -1984,6 +1984,17 @@
   "For good": "Dauerhaft",
   "direct (internet, no tunnel), {range}": "direkt (Internet, ohne Tunnel), {range}",
   "local network, {range}": "lokales Netz, {range}",
+  "Failed – no internet": "Fehler – kein Internet",
+  "No tunnel": "Kein Tunnel",
+  "Open the app first": "Erst die App öffnen",
+  "{n} tunnel ready": "{n} Tunnel bereit",
+  "{n} tunnels ready": "{n} Tunnel bereit",
+  "Quick settings tile": "Kachel in den Schnelleinstellungen",
+  "Switches the VPN on and off from the quick settings. Switching off on a locked phone asks to unlock it first.": "Schaltet das VPN in den Schnelleinstellungen ein und aus. Zum Ausschalten muss ein gesperrtes Handy erst entsperrt werden.",
+  "Add tile": "Kachel hinzufügen",
+  "The tile was added.": "Die Kachel wurde hinzugefügt.",
+  "The tile is already there.": "Die Kachel ist schon da.",
+  "The tile was not added. You can add it yourself: open the quick settings, tap the pencil and drag “Shunt VPN” up.": "Die Kachel wurde nicht hinzugefügt. Du kannst sie selbst hinzufügen: Schnelleinstellungen öffnen, auf den Stift tippen und „Shunt VPN“ nach oben ziehen.",
   "direct (no tunnel)": "direkt (ohne Tunnel)",
   "local network": "lokales Netz"
  }

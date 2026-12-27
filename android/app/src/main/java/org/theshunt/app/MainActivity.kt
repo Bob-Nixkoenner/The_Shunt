@@ -1243,6 +1243,7 @@ private fun SettingsScreen(settings: Settings, update: (Settings) -> Unit) {
         if (settings.shows("wifi.list")) Section("Known Wi-Fi networks") { KnownWifiSection(settings, update) }
         DefenseSettingsSection(settings, update)
         AppearanceSection()
+        if (Build.VERSION.SDK_INT >= 33) VpnTileSection()
         PrivacySection()
     }
     if (opsecOn) OpsecOnDialog(settings, onDone = { s -> opsecOn = false; s?.let(update) })

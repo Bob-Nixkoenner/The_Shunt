@@ -372,6 +372,11 @@ object Store {
     /** Before the first unlock after boot (Direct Boot) the app's files are not readable. */
     private fun unlocked(ctx: Context) = ctx.getSystemService(UserManager::class.java)?.isUserUnlocked != false
 
+    /** Whether a tunnel is set up, without opening the keys (the VPN tile asks often). */
+    @Synchronized
+    fun hasTunnels(ctx: Context): Boolean = unlocked(ctx) &&
+        runCatching { (JSONObject(String(file(ctx).readFully())).optJSONArray("tunnels")?.length() ?: 0) > 0 }.getOrDefault(false)
+
     /** The move of clear keys into the vault failed once in this process: not again on every load. */
     @Volatile private var migrationFailed = false
 
