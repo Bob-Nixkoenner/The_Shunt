@@ -119,6 +119,11 @@ func (e *Engine) track(f *flow, conns ...net.Conn) func() {
 	}
 	e.active[f] = conns
 	e.actMu.Unlock()
+	if e.ov.Panicking() { // panic came while this flow was still dialing: SetPanic did not see it
+		for _, c := range conns {
+			c.Close()
+		}
+	}
 	return func() {
 		e.actMu.Lock()
 		delete(e.active, f)

@@ -122,6 +122,11 @@ type config struct {
 	// bridges. Empty: only Orbot (a Tor client on the phone) can be used.
 	TorExe string `json:"tor_exe"`
 	PTExe  string `json:"pt_exe"`
+
+	// Panic: the engine starts in panic mode, everything is blocked from the
+	// first packet on (the app keeps panic over restarts). SetRules ignores
+	// it: only SetPanic lifts panic.
+	Panic bool `json:"panic,omitempty"`
 }
 
 func parseConfig(js string) (*config, error) {
@@ -340,6 +345,10 @@ func New(o Options, configJSON string) (*Engine, error) {
 		o.NewBind = conn.NewDefaultBind
 	}
 	e := &Engine{o: o, tunnels: map[string]*wgTunnel{}, retryKick: make(chan struct{}, 1), mtu: c.MTU, dns: netip.MustParseAddr(DNSAddr), ovpnExe: c.OpenVPN, workDir: c.WorkDir, torExe: c.TorExe, ptExe: c.PTExe}
+	if c.Panic { // before the stack takes over the TUN: no packet gets past it
+		e.ov.SetPanic(true)
+		e.logf("starting in panic mode: everything blocked")
+	}
 	book, err := stats.Open(c.StatsPath)
 	if err != nil {
 		e.logf("traffic statistics in memory only: %v", err)
