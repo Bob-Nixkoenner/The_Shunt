@@ -991,7 +991,8 @@ func (e *Engine) logf(f string, a ...any) {
 }
 
 // CheckWireGuard validates a wg-quick file (import in an app) and returns
-// a short JSON summary: addresses, DNS, endpoints.
+// a short JSON summary: addresses, DNS, endpoints, allowed (the ranges behind
+// the tunnel, AllowedIPs).
 func CheckWireGuard(conf string) (string, error) {
 	c, err := parseWG(conf)
 	if err != nil {
@@ -1007,12 +1008,16 @@ func CheckWireGuard(conf string) (string, error) {
 		Addresses []string `json:"addresses"`
 		DNS       []string `json:"dns"`
 		Endpoints []string `json:"endpoints"`
+		Allowed   []string `json:"allowed"`
 	}{DNS: c.DNS}
 	for _, a := range c.Addresses {
 		sum.Addresses = append(sum.Addresses, a.String())
 	}
 	for _, p := range c.Peers {
 		sum.Endpoints = append(sum.Endpoints, p.Endpoint)
+		for _, a := range p.AllowedIPs {
+			sum.Allowed = append(sum.Allowed, a.String())
+		}
 	}
 	b, _ := json.Marshal(sum)
 	return string(b), nil

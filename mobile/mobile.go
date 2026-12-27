@@ -17,10 +17,13 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Bob-Nixkoenner/the_shunt/internal/splitstack"
@@ -40,6 +43,10 @@ type Platform interface {
 	// it), "" if unknown. Called only from the defense worker, never from
 	// the packet path.
 	AppName(uid int) string
+	// BindSocket ties a new socket (fd, not connected yet) to one network, by
+	// the ID given to SetNetworkInfo (Network.fromNetworkHandle(id).bindSocket):
+	// it never uses another one. false: the phone is not on it any more.
+	BindSocket(network int64, fd int) bool
 }
 
 // DNSAddr is the DNS server the VPN announces (VpnService.Builder
@@ -79,6 +86,7 @@ func Start(tunFD int, configJSON string, p Platform) (*Engine, error) {
 	}
 	if p != nil {
 		o.Log = p.Log
+		o.DialOn = dialOn(p)
 		o.Owner = (&ownerLookup{p: p, pause: ownerPause, log: p.Log}).owner
 	}
 	// rests of a crashed run (OpenVPN config, torrc with keys/bridges) and
@@ -136,6 +144,34 @@ func SetTimezone(name string) error {
 // NetworkChanged.
 func (e *Engine) SetNetwork(link, ssid string) string { return e.e.SetNetwork(link, ssid) }
 
+// SetNetworkInfo is SetNetwork with what tunnels that pause in a home Wi-Fi
+// need ("pause" in the config): id is Android's handle of the network
+// (Network.getNetworkHandle), bssid the access point, "" if unknown.
+func (e *Engine) SetNetworkInfo(id int64, link, ssid, bssid string) string {
+	return e.e.SetNetworkInfo(splitstack.NetInfo{ID: id, Link: link, SSID: ssid, BSSID: bssid})
+}
+
+// NetworkLost is called at once when the network with this id is gone or no
+// longer the one in use; SetNetworkInfo follows when the next one has settled.
+func (e *Engine) NetworkLost(id int64) { e.e.NetworkLost(id) }
+
+// dialOn opens sockets that only use one network (splitstack.Options.DialOn).
+func dialOn(p Platform) func(ctx context.Context, id int64, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, id int64, network, addr string) (net.Conn, error) {
+		d := net.Dialer{Control: func(_, _ string, c syscall.RawConn) error {
+			ok := false
+			if err := c.Control(func(fd uintptr) { ok = p.BindSocket(id, int(fd)) }); err != nil {
+				return err
+			}
+			if !ok {
+				return errors.New("the phone has left this network")
+			}
+			return nil
+		}}
+		return d.DialContext(ctx, network, addr)
+	}
+}
+
 // SetPanic blocks everything at once, running connections included.
 func (e *Engine) SetPanic(on bool) { e.e.SetPanic(on) }
 
@@ -191,7 +227,7 @@ func (e *Engine) Stop() {
 }
 
 // CheckWireGuard validates a wg-quick file (import) and returns a short JSON
-// summary: addresses, DNS, endpoints.
+// summary: addresses, DNS, endpoints, allowed (the ranges behind the tunnel).
 func CheckWireGuard(conf string) (string, error) { return splitstack.CheckWireGuard(conf) }
 
 // CheckOpenVPN validates a .ovpn file for import: JSON with "remotes",
