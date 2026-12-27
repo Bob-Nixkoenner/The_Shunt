@@ -42,6 +42,10 @@ type ruleConf struct {
 	CIDR    []string `json:"cidr"`
 	Ports   []string `json:"ports"` // "tcp/22", "udp/6881-6889"
 	Route   string   `json:"route"`
+	// KeepBlock: the rule opens nothing for apps that are blocked (blockedApp).
+	// Without it a rule beats the app's route even when that is "block", as
+	// [[rule]] does on the desktop, where the order of the rules decides.
+	KeepBlock bool `json:"keep_block,omitempty"`
 }
 
 type rule struct {
@@ -52,6 +56,8 @@ type rule struct {
 	cidr    []netip.Prefix
 	ports   []shuntcfg.PortSel
 	route   string
+
+	keepBlock bool
 }
 
 func compileRules(rs []ruleConf, check func(string) error) ([]rule, error) {
@@ -61,7 +67,7 @@ func compileRules(rs []ruleConf, check func(string) error) ([]rule, error) {
 		if where == "" {
 			where = fmt.Sprintf("#%d", i+1)
 		}
-		r := rule{name: rc.Name, key: fmt.Sprintf("%s\x00%d", rc.Name, i), route: rc.Route}
+		r := rule{name: rc.Name, key: fmt.Sprintf("%s\x00%d", rc.Name, i), route: rc.Route, keepBlock: rc.KeepBlock}
 		if err := check(rc.Route); err != nil {
 			return nil, fmt.Errorf("rule %s: %w", where, err)
 		}
@@ -253,11 +259,39 @@ func (e *Engine) ruleFor(f *flow) *rule {
 	for i := range e.rules {
 		r := &e.rules[i]
 		byDomain := len(r.domains) > 0 && (slices.Equal(r.domains, f.domains) || e.domains.has(r.key, f.dst.Addr(), now))
-		if r.matches(f.app, f.proto, f.dst, byDomain) {
+		if r.matches(f.app, f.proto, f.dst, byDomain) && !(r.keepBlock && e.blockedApp(f, r)) {
 			return r
 		}
 	}
 	return nil
+}
+
+// blockedApp: without rule r the flow would be blocked because of its app.
+// The app's own route counts (also link:<kind> while on another kind of
+// network), and for a rule for every app the default route too: "block all
+// other apps" means the ones nobody has thought of. A rule that names the
+// app opens it past a blocking default. An unknown owner may be a blocked
+// app: with owner_unknown "drop" it counts as one. e.mu held.
+func (e *Engine) blockedApp(f *flow, r *rule) bool {
+	route, own := f.pinned, f.pinned != ""
+	switch {
+	case own:
+		route = e.pinnedRoute(route)
+	case f.app == "":
+		if e.ownerDrop && e.o.Owner != nil {
+			return true
+		}
+	default:
+		route, own = appRoute(e.apps, f.app)
+	}
+	if !own {
+		if r.apps != nil {
+			return false
+		}
+		route = e.def
+	}
+	kind, link := strings.CutPrefix(route, linkPref)
+	return route == RouteBlock || (link && kind != e.link)
 }
 
 // matchNetwork returns the first profile for link/ssid, or nil.
@@ -310,7 +344,7 @@ func (e *Engine) SetNetworkMAC(link, ssid, mac string) string {
 	n := 0
 	if newDef != oldDef || newDirect != oldDirect || link != oldLink {
 		n = e.cut(func(f *flow) bool {
-			return (f.byDefault && newDef != oldDef) || (f.isDNS(e) && f.route == RouteDirect && newDirect != oldDirect) ||
+			return e.stale(f) || (f.byDefault && newDef != oldDef) || (f.isDNS(e) && f.route == RouteDirect && newDirect != oldDirect) ||
 				(f.viaLink != "" && link != oldLink)
 		})
 	}
