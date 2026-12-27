@@ -329,11 +329,14 @@ private fun StatusScreen(settings: Settings, status: JSONObject?, update: (Setti
                 )
             }
             if (running) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Gap.buttons)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Gap.buttons), verticalArrangement = Arrangement.spacedBy(Gap.buttons)) {
                     ShuntButton(
                         if (passLeft > 0) T("End pass") else T("Pass 5 min"),
                         { if (passLeft > 0) VpnState.engine?.pass(0) else confirmPass = true },
                     )
+                    // for changed tunnels: the service swaps the TUN without a gap, off and on again leaves one.
+                    // Not during panic: the new engine would start without it
+                    if (!panic) ShuntButton("Restart", { ShuntVpnService.start(ctx) })
                 }
                 status?.let {
                     Hint(T("Connections {flows} · blocked {blocked} · DNS names filtered {names}", "flows" to it.optLong("flows"), "blocked" to it.optLong("blocked"), "names" to it.optLong("dns_blocked")))
