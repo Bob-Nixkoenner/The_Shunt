@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"golang.zx2c4.com/wireguard/conn"
 )
 
 // flood writes into the tunnel's netstack from several connections, like
@@ -81,4 +83,25 @@ func TestSleepWhileFlowsWrite(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Errorf("%d goroutines, %d before the tunnel slept 50 times", n, before)
+}
+
+// The same when the engine stops, with a tunnel inside another one: the
+// inner tunnel sends into the carrier's netstack, whichever closes first.
+func TestStopWhileFlowsWrite(t *testing.T) {
+	for range 10 {
+		outerConf := wgDNSServer(t, 1, "")
+		outer, err := newWGTunnel(t.Context(), "outer", outerConf, nil, conn.NewDefaultBind(), nil, 1280)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &Engine{tunnels: map[string]*wgTunnel{"outer": outer}}
+		inner, err := e.newWGVia(t.Context(), tunnelConf{Name: "inner", Conf: wgDNSServer(t, 2, ""), Via: "outer"}, 1280)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.setTunnel("inner", inner)
+		w1, w2 := flood(t, outer), flood(t, inner)
+		within(t, 2*time.Second, "closing the tunnels", e.closeTunnels)
+		within(t, 2*time.Second, "the writers' end", func() { w1(); w2() })
+	}
 }
